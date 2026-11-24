@@ -33,6 +33,17 @@ def lua_eval(code):
     return subprocess.run(["hyprctl", "eval", code], capture_output=True, text=True)
 
 
+def omarchy_manages_workspaces():
+    missing = "hypr-displays: Omarchy workspace manager absent"
+    result = lua_eval(f'assert(o and o.workspaces and type(o.workspaces.workspace_id) == "function", "{missing}")')
+    if result.returncode == 0:
+        return True
+    details = (result.stdout + result.stderr).strip()
+    if details.endswith(": " + missing):
+        return False
+    raise RuntimeError(f"Could not detect the workspace manager: {details}")
+
+
 def main():
     if "--version" in sys.argv:
         print(f"hypr-displays {VERSION}")
@@ -101,6 +112,8 @@ def main():
             side.append(Gtk.Label(label="<b>Workspaces</b>", use_markup=True, xalign=0))
             self.ws_grid = Gtk.Grid(column_spacing=8, row_spacing=6)
             side.append(self.ws_grid)
+            self.ws_managed_label = Gtk.Label(label="Managed per monitor by Omarchy.", xalign=0, wrap=True)
+            side.append(self.ws_managed_label)
 
             bar = Gtk.Box(spacing=8)
             root.append(bar)
@@ -119,11 +132,14 @@ def main():
         def load(self):
             self.monitors = [core.Monitor(d) for d in hyprctl_json("monitors", "all")]
             self.monitors.sort(key=lambda m: (m.y, m.x))
-            try:
-                rules = hyprctl_json("workspacerules")
-            except Exception:
-                rules = []
-            self.ws_map = core.initial_ws_map(self.monitors, rules, hyprctl_json("workspaces"))
+            self.ws_map = None
+            if not omarchy_manages_workspaces():
+                try:
+                    rules = hyprctl_json("workspacerules")
+                except Exception:
+                    rules = []
+                self.ws_map = core.initial_ws_map(self.monitors, rules, hyprctl_json("workspaces"))
+            self.ws_managed_label.set_visible(self.ws_map is None)
             self.selected = next((m for m in self.monitors if m.enabled), self.monitors[0])
             self.rebuild_ws()
             self.refresh_side()
@@ -159,6 +175,8 @@ def main():
         def rebuild_ws(self):
             while (child := self.ws_grid.get_first_child()):
                 self.ws_grid.remove(child)
+            if self.ws_map is None:
+                return
             names = [m.name for m in self.enabled()]
             for i, n in enumerate(WORKSPACES):
                 self.ws_grid.attach(Gtk.Label(label=f"Workspace {n}", xalign=0), 0, i, 1, 1)
@@ -237,10 +255,11 @@ def main():
                 cr.set_line_width(3 if sel else 1.5)
                 cr.stroke()
                 cr.set_source_rgba(fg.red, fg.green, fg.blue, 1)
-                ws = ", ".join(str(n) for n in WORKSPACES if self.ws_map.get(n) == m.name) or "—"
                 lines = [(m.name, 16, True), (m.desc, 11, False),
-                         (f"{m.mode[0]}x{m.mode[1]} · {m.scale:g}× · {int(m.x)},{int(m.y)}", 11, False),
-                         (f"Workspaces: {ws}", 12, True)]
+                         (f"{m.mode[0]}x{m.mode[1]} · {m.scale:g}× · {int(m.x)},{int(m.y)}", 11, False)]
+                if self.ws_map is not None:
+                    ws = ", ".join(str(n) for n in WORKSPACES if self.ws_map.get(n) == m.name) or "—"
+                    lines.append((f"Workspaces: {ws}", 12, True))
                 ty = ry + rh / 2 - sum(s + 6 for _, s, _ in lines) / 2
                 for text, size, bold in lines:
                     cr.select_font_face("Sans", 0, 1 if bold else 0)
@@ -287,6 +306,8 @@ def main():
 
         # ---------- output ----------
         def move_workspaces(self):
+            if self.ws_map is None:
+                return
             code = core.workspace_moves(hyprctl_json("workspaces"), self.ws_map)
             if code:
                 lua_eval("\n".join(code))

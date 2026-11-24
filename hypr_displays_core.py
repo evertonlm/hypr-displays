@@ -145,6 +145,8 @@ def initial_ws_map(monitors, rules, open_workspaces):
 
 def lua_lines(monitors, ws_map):
     lines = [m.lua() for m in monitors]
+    if ws_map is None:
+        return lines
     seen = set()
     for n in WORKSPACES:
         mon = ws_map[n]

@@ -24,12 +24,14 @@ next reload. `hypr-displays` writes plain `hl.monitor(...)` and
   above/below, aligned or centered).
 - **Per monitor:** enable/disable, resolution and refresh rate, scale, rotation.
 - **Workspaces 1–10:** choose the monitor for each one. The canvas shows which
-  workspaces live on each screen.
+  workspaces live on each screen. With Omarchy’s per-monitor workspace manager
+  active, the app leaves workspace assignment to Omarchy.
 - **Warnings** for overlapping screens and for screens that don't touch any
   other (the mouse can't cross a gap).
 - **Apply** changes only the running session, so you can try a layout first.
 - **Save** writes the config, reloads Hyprland and moves open workspaces to
-  their new monitors.
+  their new monitors when the app manages workspace assignment. On Omarchy,
+  Save also clears older workspace rules from the generated block.
 - It won't let you disable your last enabled monitor.
 
 ## Requirements

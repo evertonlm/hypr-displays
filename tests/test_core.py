@@ -159,6 +159,15 @@ class WorkspacesTest(unittest.TestCase):
         self.assertIn('hl.workspace_rule({ workspace = "3", monitor = "eDP-2", default = false })', lines)
         self.assertEqual(len(lines), 12)
 
+    def test_monitor_only_save_removes_old_workspace_rules(self):
+        reservations = {n: "eDP-2" for n in range(1, 11)}
+        old = "-- user config\n" + core.make_block(core.lua_lines(self.mons, reservations)) + "\n"
+        lines = core.lua_lines(self.mons, None)
+        new = core.replace_block(old, core.make_block(lines))
+        self.assertEqual(lines, [m.lua() for m in self.mons])
+        self.assertNotIn("hl.workspace_rule", new)
+        self.assertTrue(new.startswith("-- user config\n"))
+
     def test_workspace_moves_only_for_open_workspaces_on_wrong_monitor(self):
         ws = {n: "eDP-2" for n in range(1, 11)}
         ws[2] = "HDMI-A-1"
