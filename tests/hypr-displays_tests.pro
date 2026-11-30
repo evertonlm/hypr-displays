@@ -5,8 +5,8 @@ TEMPLATE = app
 
 INCLUDEPATH += ../src
 
-HEADERS += ../src/theme.h ../src/translator.h
-SOURCES += main.cpp theme_tests.cpp ../src/theme.cpp ../src/translator.cpp
+HEADERS += ../src/layout.h ../src/theme.h ../src/translator.h
+SOURCES += main.cpp layout_tests.cpp theme_tests.cpp ../src/layout.cpp ../src/theme.cpp ../src/translator.cpp
 
 # The shipped catalogs, so the tests check the real translations.
 RESOURCES += ../src/resources.qrc

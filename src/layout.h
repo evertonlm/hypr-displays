@@ -1,0 +1,81 @@
+#pragma once
+
+// Monitor geometry for hypr-displays: parsing, logical sizes, overlap and
+// touch checks, and snapping. Plain values only: no QObject, no QML, no
+// processes and no files, so it is tested on its own. Ported line by line from
+// hypr_displays_core.py, with Python's rounding and number format.
+
+#include <QJsonObject>
+#include <QList>
+#include <QPoint>
+#include <QString>
+#include <QStringList>
+#include <optional>
+
+namespace layout {
+
+// Positions are whole numbers, but sizes can be fractional with odd scales.
+constexpr double EPS = 0.5;
+
+struct Mode {
+    int width = 0;
+    int height = 0;
+    double refresh = 0;
+    bool operator==(const Mode &o) const { return width == o.width && height == o.height && refresh == o.refresh; }
+};
+
+struct Size {
+    double width = 0;
+    double height = 0;
+    bool operator==(const Size &o) const { return width == o.width && height == o.height; }
+};
+
+struct Rect {
+    double x = 0, y = 0, width = 0, height = 0;
+    bool operator==(const Rect &o) const { return x == o.x && y == o.y && width == o.width && height == o.height; }
+};
+
+struct Monitor {
+    QString name;
+    QString desc;  // make + model, never the serial number
+    QList<Mode> modes;
+    Mode mode;
+    double x = 0, y = 0;
+    double scale = 1.0;
+    int transform = 0;  // 0..3, quarter turns
+    bool enabled = true;
+
+    // One entry of `hyprctl monitors all -j`.
+    static Monitor fromJson(const QJsonObject &data);
+    Size size() const;
+    Rect rect() const;
+};
+
+struct Problems {
+    QStringList errors;    // block Apply and Save
+    QStringList warnings;
+    bool operator==(const Problems &o) const { return errors == o.errors && warnings == o.warnings; }
+};
+
+// Python's round(): halves go to the even neighbour (2.5 -> 2), unlike std::round.
+double roundHalfEven(double value);
+// Python's round(value, digits), decimal-correct (round(59.945, 2) == 59.95).
+double roundTo(double value, int digits);
+// Python's f"{value:.6f}" without trailing zeros: 1.25 -> "1.25", 60.0 -> "60".
+QString formatNumber(double value);
+QString modeLabel(const Mode &mode);
+std::optional<Mode> parseMode(const QString &text);
+
+bool rectsOverlap(const Rect &a, const Rect &b);
+bool rectsTouch(const Rect &a, const Rect &b);
+bool overlaps(const Monitor &a, const Monitor &b);
+// True when the two screens share a piece of edge, so the mouse can cross.
+bool touches(const Monitor &a, const Monitor &b);
+Problems layoutProblems(const QList<Monitor> &monitors);
+// Shifts the enabled monitors so the layout starts at 0,0.
+void normalize(QList<Monitor> &monitors);
+// Position for monitors[index] dragged to (nx, ny), snapped to the closest
+// edge of the other enabled monitors within threshold.
+QPoint snap(const QList<Monitor> &monitors, int index, double nx, double ny, double threshold);
+
+}  // namespace layout
