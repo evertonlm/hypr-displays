@@ -1,5 +1,31 @@
 # Changelog
 
+## Unreleased
+
+The app is rewritten in C++ with Qt Quick, the way Omarchy's own apps are
+built. It does what 0.2.0 does, plus:
+
+- **Install:** `bin/install` builds an Arch package and installs it with
+  pacman. It needs `qt6-base`, `qt6-declarative` and `qt6-wayland`; Python,
+  PyGObject and GTK 4 are no longer used.
+- **Coming from 0.2.0:** the old `./install.sh` copies in `~/.local` run
+  before the package. Remove them first: `git checkout v0.2.0`, then
+  `./install.sh --uninstall`. `bin/install` warns when it finds them.
+- **Window class changed** from `io.github.evertonlm.HyprDisplays` to
+  `hypr-displays`. Window rules with the old class no longer match; use
+  `o.window({ class = "hypr-displays" }, { float = true, center = true, size = { 1100, 700 } })`.
+- Save first copies `monitors.lua` to `monitors.lua.hypr-displays.bak.<unix time>`
+  and keeps the 5 newest of these copies. If the copy fails, nothing is saved.
+- Save writes through a symlinked `monitors.lua`; the link stays a link.
+- The window follows the Omarchy accent color, window rounding and language
+  live. English and Brazilian Portuguese.
+- Keyboard shortcuts, a `?` list of them, undo and redo, and a question
+  before quitting with unsaved changes.
+- A clear message in the window for every failure: no Hyprland, `hyprctl`
+  missing, failing or not answering, no monitors, file not readable or not
+  writable, backup failed, reload failed.
+- Apply and Save refuse a monitor name that isn't a plain connector name.
+
 ## 0.2.0 — 2026-11-30
 
 - With Omarchy's per-monitor workspace manager active, the app now leaves
