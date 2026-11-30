@@ -17,7 +17,7 @@ sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 import hypr_displays_core as core  # noqa: E402
 from hypr_displays_core import WORKSPACES  # noqa: E402
 
-VERSION = "0.1.0"
+VERSION = "0.2.0"
 CONFIG = os.path.expanduser(os.environ.get("HYPR_DISPLAYS_CONFIG", "~/.config/hypr/monitors.lua"))
 SCALES = [1.0, 1.25, 1.333333, 1.5, 1.6, 1.666667, 1.75, 2.0, 2.5, 3.0]
 ROTATIONS = ["0°", "90°", "180°", "270°"]

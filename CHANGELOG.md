@@ -1,7 +1,10 @@
 # Changelog
 
-## Unreleased
+## 0.2.0 — 2026-11-30
 
+- With Omarchy's per-monitor workspace manager active, the app now leaves
+  workspace assignment to Omarchy: it shows no workspace choices, does not move
+  open workspaces, and Save removes older workspace rules from its block.
 - Fixed: changing a display's scale, resolution or rotation left a gap (or an
   overlap) next to it, so the mouse could not cross. The displays around it now
   move with it and keep the same side and alignment.
