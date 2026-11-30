@@ -11,13 +11,7 @@
 #include <QStringList>
 #include <optional>
 
-// A value, or the reason there is none.
-template <typename T>
-struct Answer {
-    std::optional<T> value;
-    QString error;
-    explicit operator bool() const { return value.has_value(); }
-};
+#include "answer.h"
 
 class Hyprland {
 public:
