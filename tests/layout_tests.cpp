@@ -418,6 +418,96 @@ private slots:
         QCOMPARE(position(mons[2]), QPoint(7, 7));
     }
 
+    // ---------- enable (B9, B10), from hypr-displays:195-212 ----------
+    void lastEnabledMonitorCannotBeDisabled()  // B9
+    {
+        QList<Monitor> mons{mon("A", 0, 0), mon("B", 1920, 0, 1920, 1080, 1.0, 0, false)};
+        QVERIFY(!enable(mons, 0, false));
+        QVERIFY(mons[0].enabled);
+        QCOMPARE(positions(mons), QList<QPoint>({{0, 0}, {1920, 0}}));
+    }
+
+    void disablingShiftsTheLayoutToTheOrigin()
+    {
+        QList<Monitor> mons{mon("A", 0, 0), mon("B", 1920, 300)};
+        QVERIFY(enable(mons, 0, false));
+        QVERIFY(!mons[0].enabled);
+        QCOMPARE(position(mons[1]), QPoint(0, 0));
+    }
+
+    void monitorEnabledAgainGoesRightOfTheOthersAlignedToTheTop()  // B10
+    {
+        QList<Monitor> mons{mon("A", 0, 200), mon("B", 1920, 0, 2560, 1600, 1.25), mon("C", -5000, 7, 1280, 720, 1.0, 0, false)};
+        QVERIFY(enable(mons, 2, true));
+        QVERIFY(mons[2].enabled);
+        // Right of B (1920 + 2048), at the top of the highest (y 0); then shifted to 0,0 (it already is).
+        QCOMPARE(positions(mons), QList<QPoint>({{0, 200}, {1920, 0}, {3968, 0}}));
+    }
+
+    void enablingTheOnlyMonitorKeepsItWhereItIs()
+    {
+        QList<Monitor> mons{mon("A", 300, 400, 1920, 1080, 1.0, 0, false)};
+        QVERIFY(enable(mons, 0, true));
+        QCOMPARE(position(mons[0]), QPoint(0, 0));  // only the shift to the origin
+    }
+
+    void sameStateChangesNothing()
+    {
+        QList<Monitor> mons{mon("A", 10, 10), mon("B", 1930, 10)};
+        QVERIFY(enable(mons, 1, true));
+        QCOMPARE(positions(mons), QList<QPoint>({{10, 10}, {1930, 10}}));
+    }
+
+    // ---------- scaleChoices (B11), values from Python ----------
+    void scaleChoicesAddTheCurrentScale_data()
+    {
+        QTest::addColumn<double>("current");
+        QTest::addColumn<QList<double>>("choices");
+        const QList<double> fixed{1.0, 1.25, 1.333333, 1.5, 1.6, 1.666667, 1.75, 2.0, 2.5, 3.0};
+        QTest::newRow("in the list") << 1.25 << fixed;
+        QTest::newRow("between") << 1.2 << QList<double>{1.0, 1.2, 1.25, 1.333333, 1.5, 1.6, 1.666667, 1.75, 2.0, 2.5, 3.0};
+        QTest::newRow("rounded to 6 digits") << 1.3333333333 << fixed;
+        QTest::newRow("below") << 0.8 << QList<double>{0.8, 1.0, 1.25, 1.333333, 1.5, 1.6, 1.666667, 1.75, 2.0, 2.5, 3.0};
+    }
+
+    void scaleChoicesAddTheCurrentScale()
+    {
+        QFETCH(double, current);
+        QFETCH(QList<double>, choices);
+        QCOMPARE(scaleChoices(current), choices);
+    }
+
+    // ---------- fitView (hypr-displays:233-240), values from Python ----------
+    void fitViewMatchesPython()
+    {
+        const auto data = fixture();
+        QList<Monitor> mons{Monitor::fromJson(data[0]), Monitor::fromJson(data[1])};
+        View view = fitView(mons, 1000, 640);
+        QCOMPARE(view.scale, 0.18548387096774194);
+        QCOMPARE(view.x, 132.0);
+        QCOMPARE(view.y, 201.29032258064515);
+        mons[1].transform = 1;
+        view = fitView(mons, 800, 900);
+        QCOMPARE(view.scale, 0.18414322250639387);
+        QCOMPARE(view.x, 112.0);
+        QCOMPARE(view.y, 264.0153452685422);
+    }
+
+    void fitViewIgnoresDisabledMonitors()
+    {
+        QList<Monitor> mons{mon("A", 0, 0), mon("B", 100000, 0, 1920, 1080, 1.0, 0, false)};
+        const View view = fitView(mons, 1000, 640);
+        QCOMPARE(view.scale, std::min(920.0 / 1920, 560.0 / 1080) * 0.8);
+    }
+
+    void fitViewWithoutMonitorsIsTheIdentity()
+    {
+        const View view = fitView({mon("A", 0, 0, 1920, 1080, 1.0, 0, false)}, 1000, 640);
+        QCOMPARE(view.scale, 1.0);
+        QCOMPARE(view.x, 0.0);
+        QCOMPARE(view.y, 0.0);
+    }
+
     // ---------- SnapTest (fixed = A at 0,0; moving = B at 0,0) ----------
     void snapsToRightEdge()  // test_snaps_to_right_edge
     {

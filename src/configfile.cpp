@@ -44,6 +44,17 @@ QList<Backup> appBackups(const QString &folder, const QString &fileName)
 
 ConfigFile::ConfigFile(const QString &path) : m_path(path) {}
 
+QString ConfigFile::defaultPath()
+{
+    // Like Python's os.path.expanduser for "~" and "~/...".
+    const QString configured = qEnvironmentVariable("HYPR_DISPLAYS_CONFIG");
+    if (configured.isEmpty())
+        return QDir::homePath() + "/.config/hypr/monitors.lua";
+    if (configured == "~" || configured.startsWith("~/"))
+        return QDir::homePath() + configured.mid(1);
+    return configured;
+}
+
 Answer<QString> ConfigFile::read() const
 {
     if (!QFileInfo::exists(m_path))

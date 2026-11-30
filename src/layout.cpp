@@ -3,6 +3,7 @@
 
 #include "layout.h"
 
+#include <QCoreApplication>
 #include <QJsonArray>
 #include <QJsonValue>
 #include <QPointF>
@@ -164,7 +165,7 @@ Problems layoutProblems(const QList<Monitor> &monitors)
     for (int i = 0; i < mons.size(); ++i)
         for (int j = i + 1; j < mons.size(); ++j)
             if (overlaps(mons[i], mons[j]))
-                problems.errors.append(QString("%1 overlaps %2").arg(mons[i].name, mons[j].name));
+                problems.errors.append(QCoreApplication::translate("Layout", "%1 overlaps %2").arg(mons[i].name, mons[j].name));
     if (mons.size() > 1) {
         for (int i = 0; i < mons.size(); ++i) {
             bool touchesAny = false;
@@ -172,7 +173,8 @@ Problems layoutProblems(const QList<Monitor> &monitors)
                 touchesAny = j != i && touches(mons[i], mons[j]);
             if (!touchesAny)
                 problems.warnings.append(
-                    QString("%1 does not touch any other display (mouse can't cross)").arg(mons[i].name));
+                    QCoreApplication::translate("Layout", "%1 does not touch any other display (mouse can't cross)")
+                        .arg(mons[i].name));
         }
     }
     return problems;
@@ -347,6 +349,71 @@ void resize(QList<Monitor> &monitors, int index, const Change &change)
         reflow(monitors, index, before);
         normalize(monitors);
     }
+}
+
+bool enable(QList<Monitor> &monitors, int index, bool on)
+{
+    Monitor &m = monitors[index];
+    if (m.enabled == on)
+        return true;
+    if (!on) {
+        int enabled = 0;
+        for (const auto &o : monitors)
+            enabled += o.enabled;
+        if (enabled <= 1)
+            return false;
+    }
+    m.enabled = on;
+    if (on) {
+        std::optional<double> right, top;
+        for (int i = 0; i < monitors.size(); ++i) {
+            const Monitor &o = monitors[i];
+            if (i == index || !o.enabled)
+                continue;
+            right = std::max(right.value_or(o.x + o.size().width), o.x + o.size().width);
+            top = std::min(top.value_or(o.y), o.y);
+        }
+        if (right) {
+            m.x = *right;
+            m.y = *top;
+        }
+    }
+    normalize(monitors);
+    return true;
+}
+
+QList<double> scaleChoices(double current)
+{
+    QList<double> choices{1.0, 1.25, 1.333333, 1.5, 1.6, 1.666667, 1.75, 2.0, 2.5, 3.0};
+    const double rounded = roundTo(current, 6);
+    if (!choices.contains(rounded))
+        choices.append(rounded);
+    std::sort(choices.begin(), choices.end());
+    return choices;
+}
+
+View fitView(const QList<Monitor> &monitors, double width, double height)
+{
+    std::optional<Rect> box;
+    for (const auto &m : monitors) {
+        if (!m.enabled)
+            continue;
+        const Rect r = m.rect();
+        if (!box) {
+            box = Rect{r.x, r.y, r.x + r.width, r.y + r.height};  // x0, y0, x1, y1
+            continue;
+        }
+        box->x = std::min(box->x, r.x);
+        box->y = std::min(box->y, r.y);
+        box->width = std::max(box->width, r.x + r.width);
+        box->height = std::max(box->height, r.y + r.height);
+    }
+    if (!box)
+        return {};
+    const double bw = std::max(box->width - box->x, 1.0), bh = std::max(box->height - box->y, 1.0);
+    const double pad = 40;
+    const double f = std::min((width - 2 * pad) / bw, (height - 2 * pad) / bh) * 0.8;
+    return {f, (width - bw * f) / 2 - box->x * f, (height - bh * f) / 2 - box->y * f};
 }
 
 QPoint snap(const QList<Monitor> &monitors, int index, double nx, double ny, double threshold)

@@ -43,6 +43,25 @@ class ConfigFileTests : public QObject {
     Q_OBJECT
 
 private slots:
+    void defaultPathFollowsHyprDisplaysConfig()  // B17
+    {
+        const QByteArray saved = qgetenv("HYPR_DISPLAYS_CONFIG");
+        const bool wasSet = qEnvironmentVariableIsSet("HYPR_DISPLAYS_CONFIG");
+        qunsetenv("HYPR_DISPLAYS_CONFIG");
+        const QString standard = ConfigFile::defaultPath();
+        qputenv("HYPR_DISPLAYS_CONFIG", "/tmp/somewhere/displays.lua");
+        const QString absolute = ConfigFile::defaultPath();
+        qputenv("HYPR_DISPLAYS_CONFIG", "~/.config/hypr/displays.lua");
+        const QString tilde = ConfigFile::defaultPath();
+        if (wasSet)
+            qputenv("HYPR_DISPLAYS_CONFIG", saved);
+        else
+            qunsetenv("HYPR_DISPLAYS_CONFIG");
+        QCOMPARE(standard, QDir::homePath() + "/.config/hypr/monitors.lua");
+        QCOMPARE(absolute, QString("/tmp/somewhere/displays.lua"));
+        QCOMPARE(tilde, QDir::homePath() + "/.config/hypr/displays.lua");
+    }
+
     void readsTheFile()
     {
         QTemporaryDir dir;

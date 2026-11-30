@@ -88,6 +88,21 @@ struct Change {
 // the same alignment, and the layout is shifted back to start at 0,0.
 void resize(QList<Monitor> &monitors, int index, const Change &change);
 
+// Turns monitors[index] on or off. The last enabled monitor cannot be turned
+// off: returns false and changes nothing. A monitor turned on again goes to the
+// right of the others, aligned to their top. The layout then starts at 0,0.
+bool enable(QList<Monitor> &monitors, int index, bool on);
+
+// The scales offered for a monitor: the fixed list plus its current scale.
+QList<double> scaleChoices(double current);
+
+// How the canvas shows the enabled monitors in a width x height area: layout
+// point p is drawn at p * scale + (x, y).
+struct View {
+    double scale = 1, x = 0, y = 0;
+};
+View fitView(const QList<Monitor> &monitors, double width, double height);
+
 // Position for monitors[index] dragged to (nx, ny), snapped to the closest
 // edge of the other enabled monitors within threshold.
 QPoint snap(const QList<Monitor> &monitors, int index, double nx, double ny, double threshold);

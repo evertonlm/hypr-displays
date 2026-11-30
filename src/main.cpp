@@ -9,6 +9,9 @@
 #include <cstdio>
 #include <cstring>
 
+#include "backend.h"
+#include "configfile.h"
+#include "hyprland.h"
 #include "theme.h"
 #include "translator.h"
 
@@ -39,11 +42,16 @@ int main(int argc, char *argv[]) {
     app.installTranslator(&translator);
 
     Theme theme;
+    Hyprland hyprland;
+    ConfigFile config(ConfigFile::defaultPath());
+    Backend backend(hyprland, config);
+    backend.reload();
 
     QQmlApplicationEngine engine;
     QObject::connect(&translator, &Translator::changed, &engine, &QQmlEngine::retranslate);
     engine.rootContext()->setContextProperty("translator", &translator);
     engine.rootContext()->setContextProperty("theme", &theme);
+    engine.rootContext()->setContextProperty("backend", &backend);
     engine.load(QUrl("qrc:/Main.qml"));
     if (engine.rootObjects().isEmpty())
         return 1;

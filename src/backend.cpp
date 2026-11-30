@@ -1,0 +1,322 @@
+#include "backend.h"
+
+#include <QDateTime>
+#include <algorithm>
+
+#include "configfile.h"
+#include "hyprland.h"
+
+using layout::Monitor;
+
+Backend::Backend(Hyprland &hyprland, ConfigFile &config, QObject *parent)
+    : QObject(parent), m_hyprland(hyprland), m_config(config) {}
+
+QVariantList Backend::monitors() const
+{
+    QVariantList list;
+    for (const Monitor &m : m_monitors) {
+        QStringList modes;
+        for (const auto &mode : m.modes)
+            modes << layout::modeLabel(mode);
+        QVariantList scales;
+        const QList<double> choices = layout::scaleChoices(m.scale);
+        for (double s : choices)
+            scales << s;
+        QVariantList workspaces;
+        if (m_workspaces)
+            for (auto it = m_workspaces->cbegin(); it != m_workspaces->cend(); ++it)
+                if (it.value() == m.name)
+                    workspaces << it.key();
+        const layout::Size size = m.size();
+        list << QVariantMap{
+            {"name", m.name}, {"desc", m.desc}, {"x", m.x}, {"y", m.y}, {"width", size.width}, {"height", size.height},
+            {"enabled", m.enabled}, {"modes", modes}, {"mode", std::max<qsizetype>(0, m.modes.indexOf(m.mode))},
+            {"scales", scales}, {"scale", choices.indexOf(layout::roundTo(m.scale, 6))}, {"rotation", m.transform},
+            {"workspaces", workspaces},
+        };
+    }
+    return list;
+}
+
+QVariantList Backend::workspaces() const
+{
+    QVariantList list;
+    if (m_workspaces)
+        for (auto it = m_workspaces->cbegin(); it != m_workspaces->cend(); ++it)
+            list << QVariantMap{{"number", it.key()}, {"monitor", it.value()}};
+    return list;
+}
+
+void Backend::setStatus(const QString &text, const QString &level)
+{
+    m_status = text;
+    m_statusLevel = level;
+    emit changed();
+}
+
+// Overlaps are errors (they block Apply and Save), screens that touch no
+// other are warnings (hypr-displays:151-157).
+bool Backend::check()
+{
+    const layout::Problems problems = layout::layoutProblems(m_monitors);
+    if (problems.errors.isEmpty() && problems.warnings.isEmpty())
+        setStatus(tr("Drag the displays to match your desk. Edges snap together."), "info");
+    else
+        setStatus((problems.errors + problems.warnings).join("; "), problems.errors.isEmpty() ? "warning" : "error");
+    return problems.errors.isEmpty();
+}
+
+// Names go into Lua code, so only plain connector names may be written (N5).
+bool Backend::namesAreSafe()
+{
+    for (const Monitor &m : m_monitors) {
+        if (!luaconfig::isSafeName(m.name)) {
+            setStatus(tr("\"%1\" is not a plain monitor name, so it is not written into the Lua config.").arg(m.name),
+                      "error");
+            return false;
+        }
+    }
+    return true;
+}
+
+// A workspace on a monitor that is off goes to the first enabled one (hypr-displays:175-189).
+void Backend::keepWorkspacesOnEnabledMonitors()
+{
+    if (!m_workspaces)
+        return;
+    QStringList names;
+    for (const Monitor &m : m_monitors)
+        if (m.enabled)
+            names << m.name;
+    if (names.isEmpty())
+        return;
+    for (auto it = m_workspaces->begin(); it != m_workspaces->end(); ++it)
+        if (!names.contains(it.value()))
+            it.value() = names.first();
+}
+
+void Backend::reload()
+{
+    m_ready = false;
+    m_monitors.clear();
+    m_workspaces.reset();
+    m_selected = -1;
+    m_dragIndex = -1;
+
+    const auto monitors = m_hyprland.monitors();
+    if (!monitors) {
+        setStatus(monitors.error, "error");
+        return;
+    }
+    for (const auto &value : *monitors.value)
+        m_monitors.append(Monitor::fromJson(value.toObject()));
+    std::stable_sort(m_monitors.begin(), m_monitors.end(), [](const Monitor &a, const Monitor &b) {
+        return a.y != b.y ? a.y < b.y : a.x < b.x;
+    });
+    if (m_monitors.isEmpty()) {
+        setStatus(tr("Hyprland reports no monitors."), "error");
+        return;
+    }
+
+    const auto omarchy = m_hyprland.omarchyManagesWorkspaces();
+    if (!omarchy) {
+        m_monitors.clear();
+        setStatus(omarchy.error, "error");
+        return;
+    }
+    if (!*omarchy.value) {
+        // Like the Python app, missing workspace rules are not an error.
+        const auto rules = m_hyprland.workspaceRules();
+        const auto open = m_hyprland.workspaces();
+        if (!open) {
+            m_monitors.clear();
+            setStatus(open.error, "error");
+            return;
+        }
+        m_workspaces = luaconfig::initialWorkspaceMap(m_monitors, rules ? *rules.value : QJsonArray(), *open.value);
+        keepWorkspacesOnEnabledMonitors();
+    }
+
+    m_selected = 0;
+    for (int i = 0; i < m_monitors.size(); ++i) {
+        if (m_monitors[i].enabled) {
+            m_selected = i;
+            break;
+        }
+    }
+    m_ready = true;
+    check();
+}
+
+void Backend::select(int index)
+{
+    if (!m_ready || index < 0 || index >= m_monitors.size())
+        return;
+    m_selected = index;
+    emit changed();
+}
+
+void Backend::setEnabled(bool on)
+{
+    if (!m_ready)
+        return;
+    if (!layout::enable(m_monitors, m_selected, on)) {
+        setStatus(tr("At least one display must stay enabled."), "error");
+        return;
+    }
+    keepWorkspacesOnEnabledMonitors();
+    check();
+}
+
+void Backend::setMode(int modeIndex)
+{
+    if (!m_ready || modeIndex < 0 || modeIndex >= m_monitors[m_selected].modes.size())
+        return;
+    layout::resize(m_monitors, m_selected, layout::Change{m_monitors[m_selected].modes[modeIndex], std::nullopt, std::nullopt});
+    check();
+}
+
+void Backend::setScale(double scale)
+{
+    if (!m_ready || !(scale > 0))
+        return;
+    layout::resize(m_monitors, m_selected, layout::Change{std::nullopt, scale, std::nullopt});
+    check();
+}
+
+void Backend::setRotation(int rotation)
+{
+    if (!m_ready || rotation < 0 || rotation > 3)
+        return;
+    layout::resize(m_monitors, m_selected, layout::Change{std::nullopt, std::nullopt, rotation});
+    check();
+}
+
+void Backend::setWorkspaceMonitor(int workspace, const QString &monitor)
+{
+    if (!m_ready || !m_workspaces || workspace < luaconfig::FIRST_WORKSPACE || workspace > luaconfig::LAST_WORKSPACE)
+        return;
+    const bool enabled = std::any_of(m_monitors.cbegin(), m_monitors.cend(),
+                                     [&](const Monitor &m) { return m.enabled && m.name == monitor; });
+    if (!enabled)
+        return;
+    (*m_workspaces)[workspace] = monitor;
+    emit changed();
+}
+
+void Backend::beginDrag(int index)
+{
+    if (!m_ready || index < 0 || index >= m_monitors.size() || !m_monitors[index].enabled)
+        return;
+    m_selected = m_dragIndex = index;
+    m_dragX = m_monitors[index].x;
+    m_dragY = m_monitors[index].y;
+    emit changed();
+}
+
+void Backend::dragTo(double dx, double dy, double viewScale)
+{
+    if (m_dragIndex < 0 || !(viewScale > 0))
+        return;
+    const QPoint p = layout::snap(m_monitors, m_dragIndex, m_dragX + dx / viewScale, m_dragY + dy / viewScale,
+                                  SNAP_PIXELS / viewScale);
+    m_monitors[m_dragIndex].x = p.x();
+    m_monitors[m_dragIndex].y = p.y();
+    emit changed();
+}
+
+void Backend::endDrag()
+{
+    if (m_dragIndex < 0)
+        return;
+    m_dragIndex = -1;
+    layout::normalize(m_monitors);
+    check();
+}
+
+QVariantMap Backend::fitView(double width, double height) const
+{
+    const layout::View view = layout::fitView(m_monitors, width, height);
+    return {{"scale", view.scale}, {"x", view.x}, {"y", view.y}};
+}
+
+// Empty when there is nothing to move or the moves worked; the error otherwise.
+QString Backend::moveWorkspaces()
+{
+    if (!m_workspaces)
+        return {};
+    const auto open = m_hyprland.workspaces();
+    if (!open)
+        return open.error;
+    const QStringList moves = luaconfig::workspaceMoves(*open.value, *m_workspaces);
+    if (moves.isEmpty())
+        return {};
+    const auto result = m_hyprland.eval(moves.join('\n'));
+    return result ? QString() : result.error;
+}
+
+void Backend::apply()
+{
+    if (!m_ready) {
+        setStatus(tr("The monitors could not be read, so there is nothing to apply. Try Reload."), "error");
+        return;
+    }
+    if (!check()) {
+        setStatus(tr("Fix the overlap before applying."), "error");
+        return;
+    }
+    if (!namesAreSafe())
+        return;
+    const auto result = m_hyprland.eval(luaconfig::luaLines(m_monitors, m_workspaces).join('\n'));
+    if (!result) {
+        setStatus(tr("Could not apply: %1").arg(result.error), "error");
+        return;
+    }
+    const QString moveError = moveWorkspaces();
+    if (!moveError.isEmpty()) {
+        setStatus(tr("Could not move the open workspaces: %1").arg(moveError), "error");
+        return;
+    }
+    setStatus(tr("Applied to this session (not saved)."), "info");
+}
+
+void Backend::save()
+{
+    if (!m_ready) {
+        setStatus(tr("The monitors could not be read, so there is nothing to save. Try Reload."), "error");
+        return;
+    }
+    if (!check()) {
+        setStatus(tr("Fix the overlap before saving."), "error");
+        return;
+    }
+    if (!namesAreSafe())
+        return;
+    const QString path = m_config.path();
+    const auto saved = m_config.save(luaconfig::makeBlock(luaconfig::luaLines(m_monitors, m_workspaces)),
+                                     QDateTime::currentSecsSinceEpoch());
+    if (!saved) {
+        setStatus(saved.error, "error");
+        return;
+    }
+    const auto reloaded = m_hyprland.reload();
+    if (!reloaded) {
+        setStatus(tr("Saved to %1, but Hyprland could not reload it: %2").arg(path, reloaded.error), "error");
+        return;
+    }
+    const auto errors = m_hyprland.configErrors();
+    const QString moveError = moveWorkspaces();
+    if (!errors) {
+        setStatus(tr("Saved to %1, but could not read Hyprland's config errors: %2").arg(path, errors.error), "error");
+    } else if (!moveError.isEmpty()) {
+        setStatus(tr("Saved to %1, but could not move the open workspaces: %2").arg(path, moveError), "error");
+    } else if (!errors.value->isEmpty()) {
+        setStatus(tr("Saved, but Hyprland reports: %1").arg(*errors.value), "warning");
+    } else if (!saved.value->warning.isEmpty()) {
+        setStatus(tr("Saved to %1 and applied. %2").arg(path, saved.value->warning), "warning");
+    } else if (!saved.value->backup.isEmpty()) {
+        setStatus(tr("Saved to %1 and applied. The old file is kept as %2.").arg(path, saved.value->backup), "info");
+    } else {
+        setStatus(tr("Saved to %1 and applied.").arg(path), "info");
+    }
+}

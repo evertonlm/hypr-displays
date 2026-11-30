@@ -24,6 +24,10 @@ public:
 
     explicit ConfigFile(const QString &path);
 
+    // $HYPR_DISPLAYS_CONFIG (a leading ~ is the home folder), or
+    // ~/.config/hypr/monitors.lua.
+    static QString defaultPath();
+
     QString path() const { return m_path; }
     // The text of the file; empty when it does not exist yet.
     Answer<QString> read() const;
