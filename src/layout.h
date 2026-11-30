@@ -74,6 +74,20 @@ bool touches(const Monitor &a, const Monitor &b);
 Problems layoutProblems(const QList<Monitor> &monitors);
 // Shifts the enabled monitors so the layout starts at 0,0.
 void normalize(QList<Monitor> &monitors);
+// What resize() changes on a monitor; unset fields stay as they are.
+struct Change {
+    std::optional<Mode> mode;
+    std::optional<double> scale;
+    std::optional<int> transform;
+};
+
+// Applies `change` to monitors[index] and, if its logical size changed, keeps
+// the layout joined. Positions are absolute, so the other screens have to
+// follow: the resized one keeps its top-left corner, every screen that touched
+// it (directly or through other screens) is placed again on the same side with
+// the same alignment, and the layout is shifted back to start at 0,0.
+void resize(QList<Monitor> &monitors, int index, const Change &change);
+
 // Position for monitors[index] dragged to (nx, ny), snapped to the closest
 // edge of the other enabled monitors within threshold.
 QPoint snap(const QList<Monitor> &monitors, int index, double nx, double ny, double threshold);

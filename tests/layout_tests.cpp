@@ -55,6 +55,73 @@ Monitor mon(const QString &name, double x, double y, int w = 1920, int h = 1080,
 
 QPoint position(const Monitor &m) { return QPoint(int(m.x), int(m.y)); }
 
+QList<QPoint> positions(const QList<Monitor> &mons)
+{
+    QList<QPoint> result;
+    for (const auto &m : mons)
+        result.append(position(m));
+    return result;
+}
+
+Change scaleTo(double scale) { return Change{std::nullopt, scale, std::nullopt}; }
+Change rotateTo(int transform) { return Change{std::nullopt, std::nullopt, transform}; }
+Change modeTo(const Mode &mode) { return Change{mode, std::nullopt, std::nullopt}; }
+
+// setUp() of ResizeTest: eDP-2 2560x1600 at 0,0 and HDMI-A-1 1920x1080 at 2560,260.
+QList<Monitor> laptopAndHdmi()
+{
+    return {mon("eDP-2", 0, 0, 2560, 1600), mon("HDMI-A-1", 2560, 260)};
+}
+
+// assert_joined(): no errors, no warnings, and the mouse can reach every
+// enabled screen (one connected group).
+bool joined(const QList<Monitor> &mons, QString *why)
+{
+    const Problems problems = layoutProblems(mons);
+    if (!(problems == Problems{})) {
+        *why = "problems: " + (problems.errors + problems.warnings).join("; ");
+        return false;
+    }
+    QList<int> on;
+    for (int i = 0; i < mons.size(); ++i)
+        if (mons[i].enabled)
+            on.append(i);
+    QList<int> reached{on.first()};
+    for (int k = 0; k < reached.size(); ++k)
+        for (int b : on)
+            if (!reached.contains(b) && touches(mons[reached[k]], mons[b]))
+                reached.append(b);
+    if (reached.size() != on.size()) {
+        for (int i : on) {
+            const Rect r = mons[i].rect();
+            *why += QString("%1 (%2, %3, %4, %5) ").arg(mons[i].name).arg(r.x).arg(r.y).arg(r.width).arg(r.height);
+        }
+        return false;
+    }
+    return true;
+}
+
+#define VERIFY_JOINED(mons) do { QString why; QVERIFY2(joined(mons, &why), qPrintable(why)); } while (0)
+
+// test_every_scale_and_rotation_on_either_screen, step by step: the Python
+// loop keeps changing the same two monitors, so each row replays every step
+// before it and checks the layout after its own step.
+struct EveryStep {
+    int target;
+    double scale;
+    int transform;
+};
+
+QList<EveryStep> everyScaleAndRotationSteps()
+{
+    QList<EveryStep> steps;
+    for (int target : {0, 1})
+        for (double scale : {1.25, 1.333333, 1.5, 1.6, 1.666667, 1.75, 2.0, 2.5, 3.0, 1.0})
+            for (int transform : {1, 2, 3, 0})
+                steps.append({target, scale, transform});
+    return steps;
+}
+
 }  // namespace
 
 class LayoutTests : public QObject {
@@ -176,6 +243,181 @@ private slots:
         QCOMPARE(QList<QPoint>({position(mons[0]), position(mons[1])}), QList<QPoint>({{0, 0}, {1920, 100}}));
     }
 
+    // ---------- ResizeTest ----------
+    void scaleKeepsScreensTouching()  // test_scale_keeps_screens_touching
+    {
+        auto mons = laptopAndHdmi();
+        resize(mons, 0, scaleTo(1.25));
+        QVERIFY(touches(mons[0], mons[1]));
+        VERIFY_JOINED(mons);
+        QCOMPARE(positions(mons), QList<QPoint>({{0, 0}, {2048, 100}}));  // was centered, stays centered
+    }
+
+    void resolutionKeepsScreensTouching()  // test_resolution_keeps_screens_touching
+    {
+        auto mons = laptopAndHdmi();
+        resize(mons, 0, modeTo(Mode{1920, 1200, 60.0}));
+        VERIFY_JOINED(mons);
+        QCOMPARE(positions(mons), QList<QPoint>({{0, 0}, {1920, 60}}));
+    }
+
+    void rotationKeepsScreensTouching()  // test_rotation_keeps_screens_touching
+    {
+        auto mons = laptopAndHdmi();
+        resize(mons, 0, rotateTo(1));
+        VERIFY_JOINED(mons);
+        QCOMPARE(positions(mons), QList<QPoint>({{0, 0}, {1600, 740}}));
+    }
+
+    void goingBackRestoresTheLayout_data()  // test_going_back_restores_the_layout
+    {
+        QTest::addColumn<int>("pairs");  // the Python loop runs both pairs on the same monitors
+        QTest::newRow("scale 1.25 then 1") << 1;
+        QTest::newRow("then rotate 90 and back") << 2;
+    }
+
+    void goingBackRestoresTheLayout()
+    {
+        QFETCH(int, pairs);
+        const QList<std::pair<Change, Change>> steps{{scaleTo(1.25), scaleTo(1.0)}, {rotateTo(1), rotateTo(0)}};
+        auto mons = laptopAndHdmi();
+        for (int i = 0; i < pairs; ++i) {
+            resize(mons, 0, steps[i].first);
+            resize(mons, 0, steps[i].second);
+        }
+        QCOMPARE(positions(mons), QList<QPoint>({{0, 0}, {2560, 260}}));
+    }
+
+    void everyScaleAndRotationOnEitherScreen_data()  // test_every_scale_and_rotation_on_either_screen
+    {
+        QTest::addColumn<int>("step");
+        const auto steps = everyScaleAndRotationSteps();
+        for (int i = 0; i < steps.size(); ++i)
+            QTest::addRow("%d: %s scale %s rotation %d", i, steps[i].target ? "HDMI-A-1" : "eDP-2",
+                          qPrintable(formatNumber(steps[i].scale)), steps[i].transform * 90)
+                << i;
+    }
+
+    void everyScaleAndRotationOnEitherScreen()
+    {
+        QFETCH(int, step);
+        const auto steps = everyScaleAndRotationSteps();
+        auto mons = laptopAndHdmi();
+        for (int i = 0; i <= step; ++i) {
+            const Change change{std::nullopt, steps[i].scale, steps[i].transform};
+            resize(mons, steps[i].target, change);
+        }
+        VERIFY_JOINED(mons);
+    }
+
+    void sameSizeLeavesPositionsAlone()  // test_same_size_leaves_positions_alone
+    {
+        auto mons = laptopAndHdmi();
+        mons[1].x = 3000;  // a gap the user made on purpose: a new refresh rate must not touch it
+        resize(mons, 0, modeTo(Mode{2560, 1600, 240.0}));
+        QCOMPARE(mons[0].mode, (Mode{2560, 1600, 240.0}));
+        QCOMPARE(positions(mons), QList<QPoint>({{0, 0}, {3000, 260}}));
+    }
+
+    void keepsTopAndBottomAlignment_data()  // test_keeps_top_and_bottom_alignment
+    {
+        QTest::addColumn<int>("y");
+        QTest::addColumn<int>("expected");
+        QTest::newRow("tops aligned") << 0 << 0;
+        QTest::newRow("bottoms aligned") << 520 << 200;
+    }
+
+    void keepsTopAndBottomAlignment()
+    {
+        QFETCH(int, y);
+        QFETCH(int, expected);
+        QList<Monitor> mons{mon("A", 0, 0, 2560, 1600), mon("B", 2560, y)};
+        resize(mons, 0, scaleTo(1.25));
+        QCOMPARE(positions(mons), QList<QPoint>({{0, 0}, {2048, expected}}));
+    }
+
+    void resizingTheRightScreenKeepsTheLeftOneAttached()  // test_resizing_the_right_screen_keeps_the_left_one_attached
+    {
+        auto mons = laptopAndHdmi();
+        resize(mons, 1, scaleTo(2.0));  // was centered on the laptop panel
+        VERIFY_JOINED(mons);
+        QCOMPARE(QPoint(int(mons[1].x - mons[0].x), int(mons[1].y - mons[0].y)), QPoint(2560, 530));
+    }
+
+    void stackedScreensStayCentered()  // test_stacked_screens_stay_centered
+    {
+        QList<Monitor> mons{mon("A", 320, 0), mon("B", 0, 1080, 2560, 1600)};
+        resize(mons, 1, scaleTo(1.25));
+        QCOMPARE(positions(mons), QList<QPoint>({{64, 0}, {0, 1080}}));
+        resize(mons, 0, scaleTo(1.5));
+        VERIFY_JOINED(mons);
+        QCOMPARE(mons[1].y, 720.0);
+    }
+
+    void freeOffsetIsKeptWhileTheScreensStillShareAnEdge()  // test_free_offset_is_kept_while_the_screens_still_share_an_edge
+    {
+        QList<Monitor> mons{mon("A", 0, 0, 2560, 1600), mon("B", 2560, 100)};
+        resize(mons, 0, scaleTo(1.25));
+        QCOMPARE(positions(mons), QList<QPoint>({{0, 0}, {2048, 100}}));
+    }
+
+    void offsetPastTheNewEdgeIsPulledBack()  // test_offset_past_the_new_edge_is_pulled_back
+    {
+        QList<Monitor> mons{mon("A", 0, 0, 2560, 1600), mon("B", 2560, 1400)};  // shares 200 points
+        resize(mons, 0, scaleTo(1.25));
+        VERIFY_JOINED(mons);
+        QCOMPARE(positions(mons), QList<QPoint>({{0, 0}, {2048, 1080}}));  // still shares 200 points
+    }
+
+    void chainMovesTogether()  // test_chain_moves_together
+    {
+        QList<Monitor> mons{mon("A", 0, 0), mon("B", 1920, 0), mon("C", 3840, 0)};
+        resize(mons, 0, scaleTo(1.5));
+        QCOMPARE(positions(mons), QList<QPoint>({{0, 0}, {1280, 0}, {3200, 0}}));
+        resize(mons, 1, scaleTo(2.0));
+        QCOMPARE(positions(mons), QList<QPoint>({{0, 0}, {1280, 0}, {2240, 0}}));
+    }
+
+    void gridDoesNotEndUpOverlapping_data()  // test_grid_does_not_end_up_overlapping
+    {
+        QTest::addColumn<int>("index");
+        QTest::addColumn<int>("change");
+        const char *names[] = {"scale 1.25", "scale 0.8", "rotate 90"};
+        for (int index = 0; index < 4; ++index)
+            for (int change = 0; change < 3; ++change)
+                QTest::addRow("%c %s", 'A' + index, names[change]) << index << change;
+    }
+
+    void gridDoesNotEndUpOverlapping()
+    {
+        QFETCH(int, index);
+        QFETCH(int, change);
+        const Change changes[] = {scaleTo(1.25), scaleTo(0.8), rotateTo(1)};
+        QList<Monitor> grid{mon("A", 0, 0), mon("B", 1920, 0), mon("C", 0, 1080), mon("D", 1920, 1080)};
+        resize(grid, index, changes[change]);
+        VERIFY_JOINED(grid);
+    }
+
+    void unconnectedScreenStaysUnlessItWouldBeCovered()  // test_unconnected_screen_stays_unless_it_would_be_covered
+    {
+        QList<Monitor> far{mon("A", 0, 0), mon("B", 5000, 0)};
+        resize(far, 0, scaleTo(1.25));
+        QCOMPARE(positions(far), QList<QPoint>({{0, 0}, {5000, 0}}));
+        // Python reuses the same A, now at scale 1.25, with a new C.
+        QList<Monitor> near{far[0], mon("C", 2000, 0)};
+        resize(near, 0, scaleTo(0.8));  // grows to 2400 wide, over C
+        QCOMPARE(layoutProblems(near), Problems{});
+    }
+
+    void disabledScreenIsIgnored()  // test_disabled_screen_is_ignored
+    {
+        auto mons = laptopAndHdmi();
+        mons.append(mon("C", 7, 7, 1920, 1080, 1.0, 0, false));
+        resize(mons, 0, scaleTo(1.25));
+        VERIFY_JOINED(mons);
+        QCOMPARE(position(mons[2]), QPoint(7, 7));
+    }
+
     // ---------- SnapTest (fixed = A at 0,0; moving = B at 0,0) ----------
     void snapsToRightEdge()  // test_snaps_to_right_edge
     {
@@ -221,6 +463,17 @@ private slots:
         QFETCH(double, stdRound);
         QCOMPARE(roundHalfEven(value), python);
         QCOMPARE(std::round(value), stdRound);  // documents why the helper exists
+    }
+
+    // Python's round() returns an int, which has no negative zero; a -0 would
+    // show up as "-0" when a position is written out.
+    void roundHalfEvenNeverGivesNegativeZero()
+    {
+        for (double value : {-0.5, -0.3, -0.0, -1e-9}) {
+            QCOMPARE(roundHalfEven(value), 0.0);
+            QVERIFY2(!std::signbit(roundHalfEven(value)), qPrintable(QString::number(value)));
+        }
+        QCOMPARE(formatNumber(roundHalfEven(-0.3)), QString("0"));
     }
 
     void roundToTwoDigitsMatchesPython_data()

@@ -5,6 +5,7 @@
 
 #include <QJsonArray>
 #include <QJsonValue>
+#include <QPointF>
 #include <QRegularExpression>
 #include <algorithm>
 #include <charconv>
@@ -37,8 +38,10 @@ std::pair<double, double> spans(const Rect &a, const Rect &b)
 
 double roundHalfEven(double value)
 {
-    // nearbyint uses the current rounding mode, which is to-nearest-even by default.
-    return std::nearbyint(value);
+    // nearbyint uses the current rounding mode, which is to-nearest-even by
+    // default. Adding 0.0 turns -0 into 0: Python's round() gives an int,
+    // which has no negative zero.
+    return std::nearbyint(value) + 0.0;
 }
 
 double roundTo(double value, int digits)
@@ -191,6 +194,158 @@ void normalize(QList<Monitor> &monitors)
             m.x = roundHalfEven(m.x - mx);
             m.y = roundHalfEven(m.y - my);
         }
+    }
+}
+
+namespace {
+
+// The rect of every monitor that was enabled before the change, by index;
+// empty for the others. Same order as the monitors, like Python's dict.
+using Before = QList<std::optional<Rect>>;
+
+// Offset of the child along the shared edge, after the parent's edge goes from oldLen to newLen.
+double slide(double offset, double oldLen, double childLen, double newLen)
+{
+    if (newLen == oldLen)
+        return offset;
+    const double align = 1;  // positions are whole numbers, so an alignment can be off by the rounding
+    if (std::abs(offset) <= align)  // tops (or left sides) aligned
+        return 0;
+    if (std::abs(offset + childLen - oldLen) <= align)  // bottoms (or right sides) aligned
+        return newLen - childLen;
+    if (std::abs(offset - (oldLen - childLen) / 2) <= align)  // centered
+        return (newLen - childLen) / 2;
+    // Free offset: keep it, but pull the child back if it would share less edge than before.
+    const double shared = std::min(oldLen, offset + childLen) - std::max(0.0, offset);
+    const double need = std::min({std::max(shared, 2.0), newLen, childLen});
+    return std::min(std::max(offset, need - childLen), newLen - need);
+}
+
+// Where a screen that touched oldParent goes now that the parent is at newParent.
+QPointF follow(const Rect &oldParent, const Rect &oldChild, const Rect &newParent)
+{
+    double x, y;
+    if (std::abs(spans(oldParent, oldChild).first) <= EPS) {  // side by side
+        x = oldChild.x > oldParent.x ? newParent.x + newParent.width : newParent.x - oldChild.width;
+        y = newParent.y + slide(oldChild.y - oldParent.y, oldParent.height, oldChild.height, newParent.height);
+    } else {  // one above the other
+        y = oldChild.y > oldParent.y ? newParent.y + newParent.height : newParent.y - oldChild.height;
+        x = newParent.x + slide(oldChild.x - oldParent.x, oldParent.width, oldChild.width, newParent.width);
+    }
+    return {roundHalfEven(x), roundHalfEven(y)};
+}
+
+// Candidate coordinates along one edge that still share at least a quarter of the shorter side.
+QList<double> along(double start, double length, double size, double wanted,
+                    const QList<std::pair<double, double>> &obstacles)
+{
+    const double need = std::min(length, size) / 4;
+    const double low = start + need - size, high = start + length - need;
+    QList<double> values{std::min(std::max(wanted, low), high), start, start + length - size,
+                         start + (length - size) / 2};
+    for (const auto &[s, l] : obstacles)
+        values << s - size << s + l;
+    QList<double> result;
+    for (double v : values)
+        if (low - EPS <= v && v <= high + EPS)
+            result.append(roundHalfEven(v));
+    return result;
+}
+
+// `wanted`, or the closest position next to a placed screen if `wanted` would create an overlap.
+QPointF freeSpot(const QList<Monitor> &monitors, int index, QPointF wanted, const QList<int> &placed,
+                 const Before &before)
+{
+    const Size s = monitors[index].size();
+    auto clashes = [&](const QPointF &p) {
+        // An overlap that already existed before the change is the user's, leave it alone.
+        for (int o : placed)
+            if (rectsOverlap({p.x(), p.y(), s.width, s.height}, monitors[o].rect())
+                && !rectsOverlap(*before[index], *before[o]))
+                return true;
+        return false;
+    };
+
+    if (!clashes(wanted))
+        return wanted;
+    QList<QPointF> spots;
+    for (int p : placed) {
+        const Rect r = monitors[p].rect();
+        QList<std::pair<double, double>> ys, xs;
+        for (int o : placed) {
+            const Rect other = monitors[o].rect();
+            ys.append({other.y, other.height});
+            xs.append({other.x, other.width});
+        }
+        for (double y : along(r.y, r.height, s.height, wanted.y(), ys))
+            spots << QPointF(roundHalfEven(r.x + r.width), y) << QPointF(roundHalfEven(r.x - s.width), y);
+        for (double x : along(r.x, r.width, s.width, wanted.x(), xs))
+            spots << QPointF(x, roundHalfEven(r.y + r.height)) << QPointF(x, roundHalfEven(r.y - s.height));
+    }
+    // Like Python's min(): the first of equal distances wins. Python says this
+    // list is never empty (the right side of the rightmost placed screen is
+    // always free) and would raise if it were; here the screen stays at `wanted`.
+    std::optional<QPointF> best;
+    double bestDistance = 0;
+    for (const QPointF &spot : spots) {
+        if (clashes(spot))
+            continue;
+        const double dx = spot.x() - wanted.x(), dy = spot.y() - wanted.y();
+        const double distance = dx * dx + dy * dy;
+        if (!best || distance < bestDistance) {
+            best = spot;
+            bestDistance = distance;
+        }
+    }
+    return best.value_or(wanted);
+}
+
+// Reposition the screens around `resized`.
+void reflow(QList<Monitor> &monitors, int resized, const Before &before)
+{
+    QList<int> placed{resized};
+    // Breadth first, so each screen follows the neighbour closest to the one that changed.
+    for (int k = 0; k < placed.size(); ++k) {  // `placed` grows while we walk it
+        const int parent = placed[k];
+        for (int m = 0; m < monitors.size(); ++m) {
+            if (!before[m] || placed.contains(m) || !rectsTouch(*before[parent], *before[m]))
+                continue;
+            const QPointF wanted = follow(*before[parent], *before[m], monitors[parent].rect());
+            const QPointF spot = freeSpot(monitors, m, wanted, placed, before);
+            monitors[m].x = spot.x();
+            monitors[m].y = spot.y();
+            placed.append(m);
+        }
+    }
+    // Screens that were not connected stay where they are, unless the change put another one on top.
+    for (int m = 0; m < monitors.size(); ++m) {
+        if (!before[m] || placed.contains(m))
+            continue;
+        const QPointF spot = freeSpot(monitors, m, QPointF(monitors[m].x, monitors[m].y), placed, before);
+        monitors[m].x = spot.x();
+        monitors[m].y = spot.y();
+        placed.append(m);
+    }
+}
+
+}  // namespace
+
+void resize(QList<Monitor> &monitors, int index, const Change &change)
+{
+    Before before;
+    for (const auto &m : monitors)
+        before.append(m.enabled ? std::optional<Rect>(m.rect()) : std::nullopt);
+    Monitor &m = monitors[index];
+    if (change.mode)
+        m.mode = *change.mode;
+    if (change.scale)
+        m.scale = *change.scale;
+    if (change.transform)
+        m.transform = *change.transform;
+    // Exact comparison, like Python's tuples (QSizeF would compare fuzzily).
+    if (before[index] && !(m.size() == Size{before[index]->width, before[index]->height})) {
+        reflow(monitors, index, before);
+        normalize(monitors);
     }
 }
 
