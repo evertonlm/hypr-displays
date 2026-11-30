@@ -6,9 +6,9 @@ Fazer uma gestão das questões de monitores sem necessidade de tanto  conhecime
 **Stack:** Python
 
 ## Comandos
-- Build: `python3 -m py_compile hypr_displays_core.py`
-- Testes: `python3 -m pytest` (rode antes de dizer que terminou)
-- Rodar: `python3 hypr_displays_core.py`
+- Build: `python3 -m py_compile hypr_displays_core.py hypr-displays`
+- Testes: `python3 -m unittest discover -s tests -v` (rode antes de dizer que terminou)
+- Rodar: `./hypr-displays` (precisa de uma sessão do Hyprland)
 
 ## Convenções
 - (a preencher)
