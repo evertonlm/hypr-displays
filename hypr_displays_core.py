@@ -66,21 +66,29 @@ class Monitor:
 
 
 def _spans(a, b):
-    """Overlap length of the two rects on the x axis and on the y axis (negative = gap)."""
-    ax, ay, aw, ah = a.rect()
-    bx, by, bw, bh = b.rect()
+    """Overlap length of two (x, y, w, h) rects on the x axis and on the y axis (negative = gap)."""
+    ax, ay, aw, ah = a
+    bx, by, bw, bh = b
     return min(ax + aw, bx + bw) - max(ax, bx), min(ay + ah, by + bh) - max(ay, by)
 
 
-def overlaps(a, b):
+def _rects_overlap(a, b):
     sx, sy = _spans(a, b)
     return sx > EPS and sy > EPS
 
 
-def touches(a, b):
-    """True when the two screens share a piece of edge, so the mouse can cross."""
+def _rects_touch(a, b):
     sx, sy = _spans(a, b)
     return (abs(sx) <= EPS and sy > EPS) or (abs(sy) <= EPS and sx > EPS)
+
+
+def overlaps(a, b):
+    return _rects_overlap(a.rect(), b.rect())
+
+
+def touches(a, b):
+    """True when the two screens share a piece of edge, so the mouse can cross."""
+    return _rects_touch(a.rect(), b.rect())
 
 
 def layout_problems(monitors):
@@ -106,6 +114,103 @@ def normalize(monitors):
     mx, my = min(m.x for m in mons), min(m.y for m in mons)
     for m in mons:
         m.x, m.y = round(m.x - mx), round(m.y - my)
+
+
+def resize(monitors, m, **changes):
+    """Set `mode`, `scale` or `transform` on `m` and, if its logical size changed, keep the layout joined.
+
+    Positions are absolute, so the other screens have to follow: `m` keeps its top-left corner, every
+    screen that touched it (directly or through other screens) is placed again on the same side with the
+    same alignment, and the layout is shifted back to start at 0,0.
+    """
+    before = {o: o.rect() for o in monitors if o.enabled}
+    for attr, value in changes.items():
+        setattr(m, attr, value)
+    if m in before and m.size() != before[m][2:]:
+        _reflow(m, before)
+        normalize(monitors)
+
+
+def _reflow(resized, before):
+    """Reposition the screens around `resized`; `before` maps each enabled monitor to its old rect."""
+    placed = [resized]
+    # Breadth first, so each screen follows the neighbour closest to the one that changed.
+    for parent in placed:  # `placed` grows while we walk it
+        for m in before:
+            if m not in placed and _rects_touch(before[parent], before[m]):
+                wanted = _follow(before[parent], before[m], parent.rect())
+                m.x, m.y = _free_spot(m, wanted, placed, before)
+                placed.append(m)
+    # Screens that were not connected stay where they are, unless the change put another one on top.
+    for m in before:
+        if m not in placed:
+            m.x, m.y = _free_spot(m, (m.x, m.y), placed, before)
+            placed.append(m)
+
+
+def _follow(old_parent, old_child, new_parent):
+    """Where a screen that touched `old_parent` goes now that the parent is at `new_parent`."""
+    px, py, pw, ph = old_parent
+    cx, cy, cw, ch = old_child
+    nx, ny, nw, nh = new_parent
+    if abs(_spans(old_parent, old_child)[0]) <= EPS:  # side by side
+        x = nx + nw if cx > px else nx - cw
+        y = ny + _slide(cy - py, ph, ch, nh)
+    else:  # one above the other
+        y = ny + nh if cy > py else ny - ch
+        x = nx + _slide(cx - px, pw, cw, nw)
+    return round(x), round(y)
+
+
+def _slide(offset, old_len, child_len, new_len):
+    """Offset of the child along the shared edge, after the parent's edge goes from old_len to new_len."""
+    if new_len == old_len:
+        return offset
+    align = 1  # positions are whole numbers, so an alignment can be off by the rounding
+    if abs(offset) <= align:  # tops (or left sides) aligned
+        return 0
+    if abs(offset + child_len - old_len) <= align:  # bottoms (or right sides) aligned
+        return new_len - child_len
+    if abs(offset - (old_len - child_len) / 2) <= align:  # centered
+        return (new_len - child_len) / 2
+    # Free offset: keep it, but pull the child back if it would share less edge than before.
+    shared = min(old_len, offset + child_len) - max(0, offset)
+    need = min(max(shared, 2), new_len, child_len)
+    return min(max(offset, need - child_len), new_len - need)
+
+
+def _free_spot(m, wanted, placed, before):
+    """`wanted`, or the closest position next to a placed screen if `wanted` would create an overlap."""
+    w, h = m.size()
+
+    def clashes(x, y):
+        # An overlap that already existed before the change is the user's, leave it alone.
+        return any(_rects_overlap((x, y, w, h), o.rect()) and not _rects_overlap(before[m], before[o])
+                   for o in placed)
+
+    if not clashes(*wanted):
+        return wanted
+    spots = []
+    for p in placed:
+        px, py, pw, ph = p.rect()
+        rects = [o.rect() for o in placed]
+        for y in _along(py, ph, h, wanted[1], [(r[1], r[3]) for r in rects]):
+            spots += [(round(px + pw), y), (round(px - w), y)]
+        for x in _along(px, pw, w, wanted[0], [(r[0], r[2]) for r in rects]):
+            spots += [(x, round(py + ph)), (x, round(py - h))]
+    # Never empty: the right side of the rightmost placed screen is always free.
+    return min((s for s in spots if not clashes(*s)),
+               key=lambda s: (s[0] - wanted[0]) ** 2 + (s[1] - wanted[1]) ** 2)
+
+
+def _along(start, length, size, wanted, obstacles):
+    """Candidate coordinates along one edge that still share at least a quarter of the shorter side."""
+    need = min(length, size) / 4
+    low, high = start + need - size, start + length - need
+    values = [min(max(wanted, low), high), start, start + length - size, start + (length - size) / 2]
+    for s, l in obstacles:
+        values += [s - size, s + l]
+    return [round(v) for v in values if low - EPS <= v <= high + EPS]
 
 
 def snap(m, nx, ny, others, threshold):

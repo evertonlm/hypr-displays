@@ -214,19 +214,19 @@ def main():
         def on_mode(self, dd, _p):
             if self.updating:
                 return
-            self.selected.mode = self.selected.modes[dd.get_selected()]
+            core.resize(self.monitors, self.selected, mode=self.selected.modes[dd.get_selected()])
             self.check()
 
         def on_scale(self, dd, _p):
             if self.updating:
                 return
-            self.selected.scale = self.scales[dd.get_selected()]
+            core.resize(self.monitors, self.selected, scale=self.scales[dd.get_selected()])
             self.check()
 
         def on_rotation(self, dd, _p):
             if self.updating:
                 return
-            self.selected.transform = dd.get_selected()
+            core.resize(self.monitors, self.selected, transform=dd.get_selected())
             self.check()
 
         # ---------- canvas ----------

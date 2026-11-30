@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Fixed: changing a display's scale, resolution or rotation left a gap (or an
+  overlap) next to it, so the mouse could not cross. The displays around it now
+  move with it and keep the same side and alignment.
+
 ## 0.1.0 — 2026-10-09
 
 First release.

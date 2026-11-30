@@ -116,6 +116,120 @@ class GeometryTest(unittest.TestCase):
         self.assertEqual([(a.x, a.y), (b.x, b.y)], [(0, 0), (1920, 100)])
 
 
+class ResizeTest(unittest.TestCase):
+    """Changing the logical size of a screen must not open a gap or push screens on top of each other."""
+
+    def setUp(self):
+        self.edp = mon("eDP-2", 0, 0, w=2560, h=1600)
+        self.hdmi = mon("HDMI-A-1", 2560, 260)
+        self.mons = [self.edp, self.hdmi]
+
+    def pos(self, *mons):
+        return [(m.x, m.y) for m in mons]
+
+    def assert_joined(self, mons):
+        """No errors, no warnings, and the mouse can reach every screen (one connected group)."""
+        self.assertEqual(core.layout_problems(mons), ([], []))
+        on = [m for m in mons if m.enabled]
+        reached = [on[0]]
+        for a in reached:
+            reached += [b for b in on if b not in reached and core.touches(a, b)]
+        self.assertEqual(len(reached), len(on), [(m.name, m.rect()) for m in on])
+
+    def test_scale_keeps_screens_touching(self):
+        core.resize(self.mons, self.edp, scale=1.25)
+        self.assertTrue(core.touches(self.edp, self.hdmi), (self.edp.rect(), self.hdmi.rect()))
+        self.assert_joined(self.mons)
+        self.assertEqual(self.pos(*self.mons), [(0, 0), (2048, 100)])  # was centered, stays centered
+
+    def test_resolution_keeps_screens_touching(self):
+        core.resize(self.mons, self.edp, mode=(1920, 1200, 60.0))
+        self.assert_joined(self.mons)
+        self.assertEqual(self.pos(*self.mons), [(0, 0), (1920, 60)])
+
+    def test_rotation_keeps_screens_touching(self):
+        core.resize(self.mons, self.edp, transform=1)
+        self.assert_joined(self.mons)
+        self.assertEqual(self.pos(*self.mons), [(0, 0), (1600, 740)])
+
+    def test_going_back_restores_the_layout(self):
+        for change, back in [({"scale": 1.25}, {"scale": 1.0}), ({"transform": 1}, {"transform": 0})]:
+            core.resize(self.mons, self.edp, **change)
+            core.resize(self.mons, self.edp, **back)
+            self.assertEqual(self.pos(*self.mons), [(0, 0), (2560, 260)])
+
+    def test_every_scale_and_rotation_on_either_screen(self):
+        for target in (self.edp, self.hdmi):
+            for scale in (1.25, 1.333333, 1.5, 1.6, 1.666667, 1.75, 2.0, 2.5, 3.0, 1.0):
+                for transform in (1, 2, 3, 0):
+                    core.resize(self.mons, target, scale=scale, transform=transform)
+                    self.assert_joined(self.mons)
+
+    def test_same_size_leaves_positions_alone(self):
+        self.hdmi.x = 3000  # a gap the user made on purpose: a new refresh rate must not touch it
+        core.resize(self.mons, self.edp, mode=(2560, 1600, 240.0))
+        self.assertEqual(self.edp.mode, (2560, 1600, 240.0))
+        self.assertEqual(self.pos(*self.mons), [(0, 0), (3000, 260)])
+
+    def test_keeps_top_and_bottom_alignment(self):
+        for y, expected in [(0, 0), (520, 200)]:
+            edp, hdmi = mon("A", 0, 0, w=2560, h=1600), mon("B", 2560, y)
+            core.resize([edp, hdmi], edp, scale=1.25)
+            self.assertEqual(self.pos(edp, hdmi), [(0, 0), (2048, expected)])
+
+    def test_resizing_the_right_screen_keeps_the_left_one_attached(self):
+        core.resize(self.mons, self.hdmi, scale=2.0)  # was centered on the laptop panel
+        self.assert_joined(self.mons)
+        self.assertEqual((self.hdmi.x - self.edp.x, self.hdmi.y - self.edp.y), (2560, 530))
+
+    def test_stacked_screens_stay_centered(self):
+        top, bottom = mon("A", 320, 0), mon("B", 0, 1080, w=2560, h=1600)
+        core.resize([top, bottom], bottom, scale=1.25)
+        self.assertEqual(self.pos(top, bottom), [(64, 0), (0, 1080)])
+        core.resize([top, bottom], top, scale=1.5)
+        self.assert_joined([top, bottom])
+        self.assertEqual(bottom.y, 720)
+
+    def test_free_offset_is_kept_while_the_screens_still_share_an_edge(self):
+        edp, hdmi = mon("A", 0, 0, w=2560, h=1600), mon("B", 2560, 100)
+        core.resize([edp, hdmi], edp, scale=1.25)
+        self.assertEqual(self.pos(edp, hdmi), [(0, 0), (2048, 100)])
+
+    def test_offset_past_the_new_edge_is_pulled_back(self):
+        edp, hdmi = mon("A", 0, 0, w=2560, h=1600), mon("B", 2560, 1400)  # shares 200 points
+        core.resize([edp, hdmi], edp, scale=1.25)
+        self.assert_joined([edp, hdmi])
+        self.assertEqual(self.pos(edp, hdmi), [(0, 0), (2048, 1080)])  # still shares 200 points
+
+    def test_chain_moves_together(self):
+        a, b, c = mon("A", 0, 0), mon("B", 1920, 0), mon("C", 3840, 0)
+        core.resize([a, b, c], a, scale=1.5)
+        self.assertEqual(self.pos(a, b, c), [(0, 0), (1280, 0), (3200, 0)])
+        core.resize([a, b, c], b, scale=2.0)
+        self.assertEqual(self.pos(a, b, c), [(0, 0), (1280, 0), (2240, 0)])
+
+    def test_grid_does_not_end_up_overlapping(self):
+        for index in range(4):
+            for change in ({"scale": 1.25}, {"scale": 0.8}, {"transform": 1}):
+                grid = [mon("A", 0, 0), mon("B", 1920, 0), mon("C", 0, 1080), mon("D", 1920, 1080)]
+                core.resize(grid, grid[index], **change)
+                self.assert_joined(grid)
+
+    def test_unconnected_screen_stays_unless_it_would_be_covered(self):
+        a, far = mon("A", 0, 0), mon("B", 5000, 0)
+        core.resize([a, far], a, scale=1.25)
+        self.assertEqual(self.pos(a, far), [(0, 0), (5000, 0)])
+        near = mon("C", 2000, 0)
+        core.resize([a, near], a, scale=0.8)  # grows to 2400 wide, over C
+        self.assertEqual(core.layout_problems([a, near]), ([], []))
+
+    def test_disabled_screen_is_ignored(self):
+        off = mon("C", 7, 7, enabled=False)
+        core.resize([*self.mons, off], self.edp, scale=1.25)
+        self.assert_joined([*self.mons, off])
+        self.assertEqual(self.pos(off), [(7, 7)])
+
+
 class SnapTest(unittest.TestCase):
     def setUp(self):
         self.fixed = mon("A", 0, 0)
