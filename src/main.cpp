@@ -5,6 +5,7 @@
 #include <QQmlApplicationEngine>
 #include <QQmlContext>
 #include <QQuickStyle>
+#include <QTimer>
 #include <QUrl>
 #include <cstdio>
 #include <cstring>
@@ -45,7 +46,6 @@ int main(int argc, char *argv[]) {
     Hyprland hyprland;
     ConfigFile config(ConfigFile::defaultPath());
     Backend backend(hyprland, config);
-    backend.reload();
 
     QQmlApplicationEngine engine;
     QObject::connect(&translator, &Translator::changed, &engine, &QQmlEngine::retranslate);
@@ -55,6 +55,8 @@ int main(int argc, char *argv[]) {
     engine.load(QUrl("qrc:/Main.qml"));
     if (engine.rootObjects().isEmpty())
         return 1;
+    // After the window is up, so it shows "loading" instead of nothing.
+    QTimer::singleShot(0, &backend, &Backend::reload);
 
     return app.exec();
 }

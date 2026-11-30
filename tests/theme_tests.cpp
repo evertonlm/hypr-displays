@@ -3,6 +3,9 @@
 
 #include <QDir>
 #include <QFile>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QRegularExpression>
 #include <QTemporaryDir>
 #include <QtTest>
 
@@ -104,6 +107,52 @@ private slots:
         Translator translator(dir.path() + "/language");
         const QString translated = translator.translate("Main", "Displays");
         QCOMPARE(translated.isNull() ? QString("Displays") : translated, title);
+    }
+
+    // Every visible string, from qsTr() in the QML compiled into the app and
+    // from tr()/translate() in the C++ sources, has a Portuguese entry that
+    // keeps its %1 placeholders. A new string without a translation fails here.
+    void portugueseCatalogCoversEveryVisibleString()
+    {
+        QFile catalogFile(":/i18n/pt-BR.json");
+        QVERIFY(catalogFile.open(QIODevice::ReadOnly));
+        const QJsonObject catalog = QJsonDocument::fromJson(catalogFile.readAll()).object();
+        QVERIFY(!catalog.isEmpty());
+
+        const auto unescape = [](QString s) { return s.replace("\\\"", "\"").replace("\\\\", "\\"); };
+        // A C string literal: "...", with \" and \\ inside (no raw string: moc cannot read one with quotes).
+        const QString literal = "\"((?:[^\"\\\\]|\\\\.)*)\"";
+        QStringList sources, found;
+        for (const char *qml : {":/Main.qml", ":/MonitorCanvas.qml", ":/MonitorPanel.qml", ":/WorkspacePanel.qml"})
+            sources << qml;
+        for (const char *cpp : {"backend.cpp", "configfile.cpp", "hyprland.cpp", "layout.cpp", "luaconfig.cpp"})
+            sources << QFINDTESTDATA(QString("../src/") + cpp);
+        const QRegularExpression patterns[] = {
+            QRegularExpression("qsTr\\(" + literal),
+            QRegularExpression("(?<![\\w:])tr\\(" + literal),
+            QRegularExpression("translate\\(\"\\w+\",\\s*" + literal),
+        };
+        for (const QString &path : sources) {
+            QFile source(path);
+            QVERIFY2(source.open(QIODevice::ReadOnly), qPrintable(path));
+            const QString text = QString::fromUtf8(source.readAll());
+            for (const auto &pattern : patterns)
+                for (auto it = pattern.globalMatch(text); it.hasNext();)
+                    found << unescape(it.next().captured(1));
+        }
+        found.removeDuplicates();
+        QVERIFY2(found.size() > 50, qPrintable(QString::number(found.size())));
+
+        const QRegularExpression placeholder("%\\d");
+        for (const QString &english : std::as_const(found)) {
+            QVERIFY2(catalog.contains(english), qPrintable("no pt-BR entry for: " + english));
+            QStringList want, got;
+            for (auto it = placeholder.globalMatch(english); it.hasNext();) want << it.next().captured();
+            for (auto it = placeholder.globalMatch(catalog.value(english).toString()); it.hasNext();) got << it.next().captured();
+            want.sort();
+            got.sort();
+            QVERIFY2(want == got, qPrintable("placeholders differ in: " + english));
+        }
     }
 
     // Picking a language in Omarchy rewrites the file; the window follows it

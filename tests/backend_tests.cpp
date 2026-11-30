@@ -17,6 +17,7 @@
 #include "configfile.h"
 #include "hyprland.h"
 #include "luaconfig.h"
+#include "translator.h"
 
 namespace {
 
@@ -209,8 +210,11 @@ private slots:
         QCOMPARE(edp.value("name").toString(), QString("eDP-2"));
         QCOMPARE(edp.value("width").toDouble(), 2048.0);  // 2560 / 1.25
         QCOMPARE(edp.value("height").toDouble(), 1280.0);
-        QCOMPARE(edp.value("modes").toStringList(),
-                 QStringList({"2560x1600 @ 60 Hz", "2560x1600 @ 50 Hz", "1280x720 @ 60 Hz"}));
+        // Numbers, not labels: the window formats them in the user's locale.
+        const QVariantList modes = edp.value("modes").toList();
+        QCOMPARE(modes.size(), 3);
+        QCOMPARE(modes[1].toMap(), (QVariantMap{{"width", 2560}, {"height", 1600}, {"refresh", 50.0}}));
+        QCOMPARE(modes[2].toMap().value("width").toInt(), 1280);
         QCOMPARE(edp.value("mode").toInt(), 0);
         QCOMPARE(edp.value("scale").toInt(), 1);  // index of 1.25 in the choices
         QCOMPARE(edp.value("scales").toList().value(1).toDouble(), 1.25);
@@ -240,6 +244,45 @@ private slots:
         QCOMPARE(s.backend->layoutMonitors().size(), 1);
         QCOMPARE(s.backend->layoutMonitors()[0].name, QString("DP-5"));
         QCOMPARE(s.backend->selected(), 0);
+    }
+
+    // ---------- what the window shows while loading or after a failure ----------
+    void loadStates()
+    {
+        FakeSession s;
+        QCOMPARE(s.backend->loadState(), QString("loading"));  // before the first reload
+        s.backend->reload();
+        QCOMPARE(s.backend->loadState(), QString("ready"));
+        s.set("monitors.out", "[]");
+        s.backend->reload();
+        QCOMPARE(s.backend->loadState(), QString("noMonitors"));
+        s.set("monitors.fail", "socket closed");
+        s.backend->reload();
+        QCOMPARE(s.backend->loadState(), QString("error"));
+        qunsetenv("HYPRLAND_INSTANCE_SIGNATURE");
+        s.backend->reload();
+        QCOMPARE(s.backend->loadState(), QString("noHyprland"));
+    }
+
+    void messagesFollowTheOmarchyLanguage()
+    {
+        QTemporaryDir dir;
+        QFile language(dir.filePath("language"));
+        QVERIFY(language.open(QIODevice::WriteOnly));
+        language.write("pt-BR\n");
+        language.close();
+        Translator translator(dir.filePath("language"));  // the shipped catalogs
+        QCoreApplication::installTranslator(&translator);
+
+        FakeSession s;
+        s.setMonitors({monitor("DP-1", 0, 0)});
+        s.backend->reload();
+        const QString ready = s.backend->status();
+        s.backend->setEnabled(false);
+        const QString refused = s.backend->status();
+        QCoreApplication::removeTranslator(&translator);
+        QCOMPARE(ready, QString("Arraste as telas para ficarem como na sua mesa. As bordas se encaixam."));
+        QCOMPARE(refused, QString("Pelo menos uma tela precisa ficar ligada."));
     }
 
     // ---------- editing (B4-B11) ----------

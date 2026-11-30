@@ -3,6 +3,7 @@
 
 #include "luaconfig.h"
 
+#include <QCoreApplication>
 #include <QJsonObject>
 #include <QJsonValue>
 #include <QRegularExpression>
@@ -183,7 +184,8 @@ std::optional<QString> replaceBlock(const QString &text, const QString &block, Q
     }
     if (text.contains(BEGIN)) {
         if (error)
-            *error = QString("Found '%1' without '%2'. Fix the config file by hand first.").arg(BEGIN, END);
+            *error = QCoreApplication::translate("LuaConfig", "Found '%1' without '%2'. Fix the config file by hand first.")
+                         .arg(BEGIN, END);
         return std::nullopt;
     }
     if (isBlank(text))
@@ -224,7 +226,7 @@ std::optional<bool> parseOmarchyCheck(int exitCode, const QString &output, QStri
     if (details.endsWith(": " + OMARCHY_ABSENT))
         return false;
     if (error)
-        *error = "Could not detect the workspace manager: " + details;
+        *error = QCoreApplication::translate("LuaConfig", "Could not detect the workspace manager: %1").arg(details);
     return std::nullopt;
 }
 

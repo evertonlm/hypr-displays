@@ -1,6 +1,9 @@
 <RCC>
     <qresource prefix="/">
         <file alias="Main.qml">Main.qml</file>
+        <file alias="MonitorCanvas.qml">MonitorCanvas.qml</file>
+        <file alias="MonitorPanel.qml">MonitorPanel.qml</file>
+        <file alias="WorkspacePanel.qml">WorkspacePanel.qml</file>
         <file alias="i18n/en.json">i18n/en.json</file>
         <file alias="i18n/pt-BR.json">i18n/pt-BR.json</file>
     </qresource>

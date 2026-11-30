@@ -18,6 +18,9 @@ public:
     // An empty `hyprctl` means the one in PATH.
     explicit Hyprland(const QString &hyprctl = {}, int timeoutMs = 2000);
 
+    // False outside a Hyprland session (HYPRLAND_INSTANCE_SIGNATURE not set).
+    static bool sessionRunning();
+
     Answer<QJsonArray> monitors() const;        // hyprctl monitors all -j
     Answer<QJsonArray> workspaces() const;      // hyprctl workspaces -j
     Answer<QJsonArray> workspaceRules() const;  // hyprctl workspacerules -j

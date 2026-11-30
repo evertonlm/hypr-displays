@@ -21,7 +21,7 @@ class Hyprland;
 class Backend : public QObject {
     Q_OBJECT
     // One map per monitor, in the order of `monitors`: name, desc, x, y, width
-    // and height (logical), enabled, modes (labels), mode (index), scales,
+    // and height (logical), enabled, modes (width, height, refresh), mode (index), scales,
     // scale (index), rotation (0..3), workspaces (numbers on it).
     Q_PROPERTY(QVariantList monitors READ monitors NOTIFY changed)
     Q_PROPERTY(int selected READ selected NOTIFY changed)
@@ -32,6 +32,8 @@ class Backend : public QObject {
     Q_PROPERTY(QString statusLevel READ statusLevel NOTIFY changed)
     // True once the monitors were read; false while loading or after a failed load.
     Q_PROPERTY(bool ready READ ready NOTIFY changed)
+    // What the window shows: loading, ready, noHyprland, noMonitors or error.
+    Q_PROPERTY(QString loadState READ loadState NOTIFY changed)
 
 public:
     // Snapping distance on the canvas, in screen pixels (hypr-displays:24).
@@ -46,6 +48,7 @@ public:
     QString status() const { return m_status; }
     QString statusLevel() const { return m_statusLevel; }
     bool ready() const { return m_ready; }
+    QString loadState() const { return m_loadState; }
 
     // The plain state, for tests and for the canvas code.
     const QList<layout::Monitor> &layoutMonitors() const { return m_monitors; }
@@ -85,6 +88,7 @@ private:
     QString m_status;
     QString m_statusLevel = "info";
     bool m_ready = false;
+    QString m_loadState = "loading";
     int m_dragIndex = -1;
     double m_dragX = 0, m_dragY = 0;
 };

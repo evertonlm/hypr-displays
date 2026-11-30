@@ -15,9 +15,9 @@ QVariantList Backend::monitors() const
 {
     QVariantList list;
     for (const Monitor &m : m_monitors) {
-        QStringList modes;
+        QVariantList modes;
         for (const auto &mode : m.modes)
-            modes << layout::modeLabel(mode);
+            modes << QVariantMap{{"width", mode.width}, {"height", mode.height}, {"refresh", mode.refresh}};
         QVariantList scales;
         const QList<double> choices = layout::scaleChoices(m.scale);
         for (double s : choices)
@@ -105,6 +105,7 @@ void Backend::reload()
 
     const auto monitors = m_hyprland.monitors();
     if (!monitors) {
+        m_loadState = Hyprland::sessionRunning() ? "error" : "noHyprland";
         setStatus(monitors.error, "error");
         return;
     }
@@ -114,12 +115,14 @@ void Backend::reload()
         return a.y != b.y ? a.y < b.y : a.x < b.x;
     });
     if (m_monitors.isEmpty()) {
+        m_loadState = "noMonitors";
         setStatus(tr("Hyprland reports no monitors."), "error");
         return;
     }
 
     const auto omarchy = m_hyprland.omarchyManagesWorkspaces();
     if (!omarchy) {
+        m_loadState = "error";
         m_monitors.clear();
         setStatus(omarchy.error, "error");
         return;
@@ -129,6 +132,7 @@ void Backend::reload()
         const auto rules = m_hyprland.workspaceRules();
         const auto open = m_hyprland.workspaces();
         if (!open) {
+            m_loadState = "error";
             m_monitors.clear();
             setStatus(open.error, "error");
             return;
@@ -145,6 +149,7 @@ void Backend::reload()
         }
     }
     m_ready = true;
+    m_loadState = "ready";
     check();
 }
 

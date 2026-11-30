@@ -19,11 +19,16 @@ QString tr(const char *text)
 
 Hyprland::Hyprland(const QString &hyprctl, int timeoutMs) : m_hyprctl(hyprctl), m_timeoutMs(timeoutMs) {}
 
+bool Hyprland::sessionRunning()
+{
+    return !qEnvironmentVariableIsEmpty("HYPRLAND_INSTANCE_SIGNATURE");
+}
+
 Hyprland::Run Hyprland::run(const QStringList &arguments) const
 {
     Run result;
     // Without the signature hyprctl cannot reach any Hyprland, so do not even start it.
-    if (qEnvironmentVariableIsEmpty("HYPRLAND_INSTANCE_SIGNATURE")) {
+    if (!sessionRunning()) {
         result.error = tr("hypr-displays is not running inside Hyprland (HYPRLAND_INSTANCE_SIGNATURE is not set).");
         return result;
     }
