@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <rect width="64" height="64" rx="14" fill="#FFD60A"/>
+  <!-- Two screens side by side, edges touching, like the layout in the app. -->
+  <rect x="9" y="19" width="26" height="18" rx="2" fill="none" stroke="#1c1b1f" stroke-width="3"/>
+  <rect x="35" y="23" width="20" height="14" rx="2" fill="none" stroke="#1c1b1f" stroke-width="3"/>
+  <path d="M22 37v6M17 45h10M45 37v6M40 45h10" stroke="#1c1b1f" stroke-width="3" stroke-linecap="round"/>
+</svg>

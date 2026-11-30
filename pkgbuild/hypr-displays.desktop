@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Name=Displays
+Name[pt_BR]=Telas
+Comment=Arrange your monitors by dragging them and save the layout
+Comment[pt_BR]=Organize os monitores arrastando as telas e salve o arranjo
+Exec=hypr-displays
+Icon=hypr-displays
+Terminal=false
+Categories=Settings;HardwareSettings;
+Keywords=monitor;display;screen;resolution;scale;hyprland;
+Keywords[pt_BR]=monitor;tela;resolução;escala;hyprland;
+StartupWMClass=hypr-displays

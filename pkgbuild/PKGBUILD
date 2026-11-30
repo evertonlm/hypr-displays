@@ -1,0 +1,27 @@
+# Builds the package from this checkout: `bin/install`, or `makepkg -f` here
+# to build it without installing.
+pkgname=hypr-displays
+pkgver=0.3.0
+pkgrel=1
+pkgdesc='Arrange Hyprland monitors by dragging them, and save the layout to monitors.lua'
+arch=('x86_64' 'aarch64')
+url='https://github.com/evertonlm/hypr-displays'
+license=('MIT')
+# No hyprland here: the window says when Hyprland is not running (plan, Q8).
+depends=('qt6-base' 'qt6-declarative' 'qt6-wayland')
+makedepends=('gcc' 'make')
+source=()
+sha256sums=()
+
+build() {
+  cd "$startdir/.."
+  ./bin/build
+}
+
+package() {
+  cd "$startdir/.."
+  install -Dm755 build/hypr-displays "$pkgdir/usr/bin/hypr-displays"
+  install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+  install -Dm644 "$startdir/hypr-displays.svg" "$pkgdir/usr/share/icons/hicolor/scalable/apps/hypr-displays.svg"
+  install -Dm644 "$startdir/hypr-displays.desktop" "$pkgdir/usr/share/applications/hypr-displays.desktop"
+}

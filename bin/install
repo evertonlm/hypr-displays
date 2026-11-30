@@ -1,0 +1,22 @@
+#!/bin/sh
+# Builds hypr-displays and installs it as a pacman package (asks for sudo).
+set -eu
+
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+
+# The Python version (0.2.0 and older) installed itself in ~/.local, which
+# comes before /usr in PATH and in the launcher: it would keep running.
+OLD_BIN="$HOME/.local/bin/hypr-displays"
+OLD_DESKTOP="$HOME/.local/share/applications/hypr-displays.desktop"
+if [ -e "$OLD_BIN" ] || [ -e "$OLD_DESKTOP" ]; then
+    echo "Warning: the old Python hypr-displays is still installed:" >&2
+    [ -e "$OLD_BIN" ] && echo "  $OLD_BIN" >&2
+    [ -e "$OLD_DESKTOP" ] && echo "  $OLD_DESKTOP" >&2
+    echo "It runs instead of this package. Remove it first with" >&2
+    echo "  ./install.sh --uninstall   (from a checkout of version 0.2.0)" >&2
+    echo >&2
+fi
+
+"$ROOT/bin/build"
+cd "$ROOT/pkgbuild"
+exec makepkg -fsi "$@"
