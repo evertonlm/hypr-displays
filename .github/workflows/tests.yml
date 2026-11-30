@@ -17,3 +17,13 @@ jobs:
           python-version: ${{ matrix.python }}
       - run: python -m unittest discover -s tests -v
       - run: bash -n install.sh
+
+  cpp:
+    # Arch, like the users: Ubuntu runners do not ship the same Qt 6.
+    runs-on: ubuntu-latest
+    container: archlinux:latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: pacman -Syu --noconfirm --needed base-devel qt6-base qt6-declarative
+      - run: bin/build
+      - run: bin/test
