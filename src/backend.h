@@ -34,10 +34,17 @@ class Backend : public QObject {
     Q_PROPERTY(bool ready READ ready NOTIFY changed)
     // What the window shows: loading, ready, noHyprland, noMonitors or error.
     Q_PROPERTY(QString loadState READ loadState NOTIFY changed)
+    Q_PROPERTY(bool canUndo READ canUndo NOTIFY changed)
+    Q_PROPERTY(bool canRedo READ canRedo NOTIFY changed)
+    // The layout differs from the one last applied (or loaded) / last saved (or loaded).
+    Q_PROPERTY(bool unapplied READ unapplied NOTIFY changed)
+    Q_PROPERTY(bool unsaved READ unsaved NOTIFY changed)
 
 public:
     // Snapping distance on the canvas, in screen pixels (hypr-displays:24).
     static constexpr double SNAP_PIXELS = 14;
+    // Steps kept for undo.
+    static constexpr int MAX_UNDO = 200;
 
     Backend(Hyprland &hyprland, ConfigFile &config, QObject *parent = nullptr);
 
@@ -49,6 +56,10 @@ public:
     QString statusLevel() const { return m_statusLevel; }
     bool ready() const { return m_ready; }
     QString loadState() const { return m_loadState; }
+    bool canUndo() const { return !m_undo.isEmpty(); }
+    bool canRedo() const { return !m_redo.isEmpty(); }
+    bool unapplied() const;
+    bool unsaved() const;
 
     // The plain state, for tests and for the canvas code.
     const QList<layout::Monitor> &layoutMonitors() const { return m_monitors; }
@@ -69,11 +80,27 @@ public:
     Q_INVOKABLE QVariantMap fitView(double width, double height) const;
     Q_INVOKABLE void apply();
     Q_INVOKABLE void save();
+    // Undo and redo the last changes to the layout; Reload clears both.
+    Q_INVOKABLE void undo();
+    Q_INVOKABLE void redo();
 
 signals:
     void changed();
 
 private:
+    // What undo and redo restore: the layout, the workspace map and the selection.
+    struct Snapshot {
+        QList<layout::Monitor> monitors;
+        std::optional<luaconfig::WorkspaceMap> workspaces;
+        int selected = -1;
+        // A step changes the layout or the workspaces; a new selection alone is not one.
+        bool sameLayout(const Snapshot &other) const;
+    };
+    Snapshot snapshot() const;
+    void restore(const Snapshot &snapshot);
+    // Call after an action that started from `before`: records it as one step if it changed the layout.
+    void record(const Snapshot &before);
+
     bool check();
     bool namesAreSafe();
     void setStatus(const QString &text, const QString &level);
@@ -89,6 +116,8 @@ private:
     QString m_statusLevel = "info";
     bool m_ready = false;
     QString m_loadState = "loading";
+    QList<Snapshot> m_undo, m_redo;
+    std::optional<Snapshot> m_applied, m_saved, m_dragStart;
     int m_dragIndex = -1;
     double m_dragX = 0, m_dragY = 0;
 };

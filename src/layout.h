@@ -47,6 +47,11 @@ struct Monitor {
 
     // One entry of `hyprctl monitors all -j`.
     static Monitor fromJson(const QJsonObject &data);
+    bool operator==(const Monitor &o) const
+    {
+        return name == o.name && desc == o.desc && modes == o.modes && mode == o.mode && x == o.x && y == o.y
+            && scale == o.scale && transform == o.transform && enabled == o.enabled;
+    }
     Size size() const;
     Rect rect() const;
 };

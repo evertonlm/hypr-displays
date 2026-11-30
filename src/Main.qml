@@ -18,13 +18,34 @@ ApplicationWindow {
     Material.roundedScale: theme.radius
 
     property bool helpVisible: false
+    property bool quitConfirmed: false
     readonly property bool ready: backend.loadState === "ready"
+    // Editing keys wait while the quit question is open.
+    readonly property bool editing: ready && !quitDialog.visible
 
-    Shortcut { sequences: ["Ctrl+S"]; context: Qt.ApplicationShortcut; enabled: win.ready; onActivated: backend.save() }
-    Shortcut { sequences: ["Ctrl+Return", "Ctrl+Enter", "Space"]; context: Qt.ApplicationShortcut; enabled: win.ready; onActivated: backend.apply() }
-    Shortcut { sequences: ["Ctrl+R", "F5"]; context: Qt.ApplicationShortcut; onActivated: backend.reload() }
-    Shortcut { sequence: "?"; context: Qt.ApplicationShortcut; onActivated: win.helpVisible = !win.helpVisible }
-    Shortcut { sequence: "Q"; context: Qt.ApplicationShortcut; onActivated: Qt.quit() }
+    // Asks first when the layout has changes that are not saved (Q4).
+    function requestQuit() {
+        if (backend.unsaved && !quitConfirmed)
+            quitDialog.open();
+        else
+            Qt.quit();
+    }
+
+    // The window's close button and Super+W ask too.
+    onClosing: (close) => {
+        if (backend.unsaved && !quitConfirmed) {
+            close.accepted = false;
+            quitDialog.open();
+        }
+    }
+
+    Shortcut { sequences: ["Ctrl+S"]; context: Qt.ApplicationShortcut; enabled: win.editing; onActivated: backend.save() }
+    Shortcut { sequences: ["Ctrl+Return", "Ctrl+Enter", "Space"]; context: Qt.ApplicationShortcut; enabled: win.editing; onActivated: backend.apply() }
+    Shortcut { sequences: ["Ctrl+R", "F5"]; context: Qt.ApplicationShortcut; enabled: !quitDialog.visible; onActivated: backend.reload() }
+    Shortcut { sequences: ["Ctrl+Z"]; context: Qt.ApplicationShortcut; enabled: win.editing; onActivated: backend.undo() }
+    Shortcut { sequences: ["Ctrl+Shift+Z"]; context: Qt.ApplicationShortcut; enabled: win.editing; onActivated: backend.redo() }
+    Shortcut { sequence: "?"; context: Qt.ApplicationShortcut; enabled: !quitDialog.visible; onActivated: win.helpVisible = !win.helpVisible }
+    Shortcut { sequence: "Q"; context: Qt.ApplicationShortcut; enabled: !quitDialog.visible; onActivated: win.requestQuit() }
 
     // Right-to-left languages mirror the window; the Translator sets the
     // application's layout direction.
@@ -190,8 +211,10 @@ ApplicationWindow {
                         "Ctrl+S", qsTr("Save to monitors.lua and apply"),
                         "Ctrl+Return, Space", qsTr("Apply to this session only"),
                         "Ctrl+R, F5", qsTr("Reload from Hyprland"),
+                        "Ctrl+Z", qsTr("Undo the last change"),
+                        "Ctrl+Shift+Z", qsTr("Redo the change you undid"),
                         "?", qsTr("Show or hide this list"),
-                        "Q", qsTr("Quit"),
+                        "Q", qsTr("Quit (asks first when changes are not saved)"),
                     ]
                     delegate: Label {
                         required property var modelData
@@ -202,6 +225,46 @@ ApplicationWindow {
                     }
                 }
             }
+        }
+    }
+
+    Dialog {
+        id: quitDialog
+        anchors.centerIn: Overlay.overlay
+        width: Math.min(win.width - 48, 460)
+        modal: true
+        focus: true
+        title: qsTr("Quit without saving?")
+        background: Rectangle {
+            color: Material.dialogColor
+            radius: theme.radius
+            border.color: Material.dividerColor
+        }
+
+        Label {
+            width: parent.width
+            wrapMode: Text.Wrap
+            text: backend.unapplied
+                ? qsTr("The layout has changes that are neither applied nor saved. They will be lost.")
+                : qsTr("The layout is applied to this session but not saved. Hyprland goes back to the saved layout on its next reload.")
+        }
+
+        footer: DialogButtonBox {
+            Button {
+                text: qsTr("Keep editing")
+                flat: true
+                DialogButtonBox.buttonRole: DialogButtonBox.RejectRole
+            }
+            Button {
+                text: qsTr("Quit")
+                flat: true
+                DialogButtonBox.buttonRole: DialogButtonBox.AcceptRole
+            }
+        }
+
+        onAccepted: {
+            win.quitConfirmed = true;
+            Qt.quit();
         }
     }
 }

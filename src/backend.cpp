@@ -102,6 +102,11 @@ void Backend::reload()
     m_workspaces.reset();
     m_selected = -1;
     m_dragIndex = -1;
+    m_dragStart.reset();
+    m_undo.clear();
+    m_redo.clear();
+    m_applied.reset();
+    m_saved.reset();
 
     const auto monitors = m_hyprland.monitors();
     if (!monitors) {
@@ -150,6 +155,8 @@ void Backend::reload()
     }
     m_ready = true;
     m_loadState = "ready";
+    // What Hyprland runs now is both the applied and, as far as the app knows, the saved layout.
+    m_applied = m_saved = snapshot();
     check();
 }
 
@@ -165,11 +172,13 @@ void Backend::setEnabled(bool on)
 {
     if (!m_ready)
         return;
+    const Snapshot before = snapshot();
     if (!layout::enable(m_monitors, m_selected, on)) {
         setStatus(tr("At least one display must stay enabled."), "error");
         return;
     }
     keepWorkspacesOnEnabledMonitors();
+    record(before);
     check();
 }
 
@@ -177,7 +186,9 @@ void Backend::setMode(int modeIndex)
 {
     if (!m_ready || modeIndex < 0 || modeIndex >= m_monitors[m_selected].modes.size())
         return;
+    const Snapshot before = snapshot();
     layout::resize(m_monitors, m_selected, layout::Change{m_monitors[m_selected].modes[modeIndex], std::nullopt, std::nullopt});
+    record(before);
     check();
 }
 
@@ -185,7 +196,9 @@ void Backend::setScale(double scale)
 {
     if (!m_ready || !(scale > 0))
         return;
+    const Snapshot before = snapshot();
     layout::resize(m_monitors, m_selected, layout::Change{std::nullopt, scale, std::nullopt});
+    record(before);
     check();
 }
 
@@ -193,7 +206,9 @@ void Backend::setRotation(int rotation)
 {
     if (!m_ready || rotation < 0 || rotation > 3)
         return;
+    const Snapshot before = snapshot();
     layout::resize(m_monitors, m_selected, layout::Change{std::nullopt, std::nullopt, rotation});
+    record(before);
     check();
 }
 
@@ -205,7 +220,9 @@ void Backend::setWorkspaceMonitor(int workspace, const QString &monitor)
                                      [&](const Monitor &m) { return m.enabled && m.name == monitor; });
     if (!enabled)
         return;
+    const Snapshot before = snapshot();
     (*m_workspaces)[workspace] = monitor;
+    record(before);
     emit changed();
 }
 
@@ -213,6 +230,7 @@ void Backend::beginDrag(int index)
 {
     if (!m_ready || index < 0 || index >= m_monitors.size() || !m_monitors[index].enabled)
         return;
+    m_dragStart = snapshot();  // the whole drag is one step
     m_selected = m_dragIndex = index;
     m_dragX = m_monitors[index].x;
     m_dragY = m_monitors[index].y;
@@ -236,6 +254,9 @@ void Backend::endDrag()
         return;
     m_dragIndex = -1;
     layout::normalize(m_monitors);
+    if (m_dragStart)
+        record(*m_dragStart);
+    m_dragStart.reset();
     check();
 }
 
@@ -282,6 +303,7 @@ void Backend::apply()
         setStatus(tr("Could not move the open workspaces: %1").arg(moveError), "error");
         return;
     }
+    m_applied = snapshot();
     setStatus(tr("Applied to this session (not saved)."), "info");
 }
 
@@ -304,11 +326,13 @@ void Backend::save()
         setStatus(saved.error, "error");
         return;
     }
+    m_saved = snapshot();  // the file now holds this layout
     const auto reloaded = m_hyprland.reload();
     if (!reloaded) {
         setStatus(tr("Saved to %1, but Hyprland could not reload it: %2").arg(path, reloaded.error), "error");
         return;
     }
+    m_applied = snapshot();  // Hyprland reloaded the file
     const auto errors = m_hyprland.configErrors();
     const QString moveError = moveWorkspaces();
     if (!errors) {
@@ -324,4 +348,63 @@ void Backend::save()
     } else {
         setStatus(tr("Saved to %1 and applied.").arg(path), "info");
     }
+}
+
+// ---------- undo, redo and the unsaved flags ----------
+
+bool Backend::Snapshot::sameLayout(const Snapshot &other) const
+{
+    return monitors == other.monitors && workspaces == other.workspaces;
+}
+
+Backend::Snapshot Backend::snapshot() const
+{
+    return {m_monitors, m_workspaces, m_selected};
+}
+
+void Backend::restore(const Snapshot &snapshot)
+{
+    m_monitors = snapshot.monitors;
+    m_workspaces = snapshot.workspaces;
+    m_selected = snapshot.selected;
+    m_dragIndex = -1;
+    m_dragStart.reset();
+    check();
+}
+
+void Backend::record(const Snapshot &before)
+{
+    if (before.sameLayout(snapshot()))
+        return;  // nothing changed: a click, a refused action, the same value again
+    m_undo.append(before);
+    m_redo.clear();
+    // A long session should not keep every step in memory.
+    if (m_undo.size() > MAX_UNDO)
+        m_undo.removeFirst();
+}
+
+bool Backend::unapplied() const
+{
+    return m_ready && m_applied && !m_applied->sameLayout(snapshot());
+}
+
+bool Backend::unsaved() const
+{
+    return m_ready && m_saved && !m_saved->sameLayout(snapshot());
+}
+
+void Backend::undo()
+{
+    if (!m_ready || m_undo.isEmpty() || m_dragIndex >= 0)
+        return;
+    m_redo.append(snapshot());
+    restore(m_undo.takeLast());
+}
+
+void Backend::redo()
+{
+    if (!m_ready || m_redo.isEmpty() || m_dragIndex >= 0)
+        return;
+    m_undo.append(snapshot());
+    restore(m_redo.takeLast());
 }

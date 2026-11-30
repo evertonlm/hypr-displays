@@ -541,6 +541,160 @@ private slots:
         QVERIFY(s.evals().isEmpty());  // no workspace moves either
     }
 
+    // ---------- undo, redo and the unsaved flags (step 11) ----------
+    void undoRestoresTheLayoutAndRedoRepeatsIt()
+    {
+        FakeSession s;
+        s.setMonitors({monitor("eDP-2", 0, 0, 2560, 1600), monitor("HDMI-A-1", 2560, 260)});
+        s.backend->reload();
+        QVERIFY(!s.backend->canUndo() && !s.backend->canRedo());
+        s.backend->select(0);
+        s.backend->setScale(1.25);
+        QCOMPARE(positions(*s.backend), QList<QPoint>({{0, 0}, {2048, 100}}));
+        QVERIFY(s.backend->canUndo());
+
+        s.backend->undo();
+        QCOMPARE(positions(*s.backend), QList<QPoint>({{0, 0}, {2560, 260}}));
+        QCOMPARE(s.backend->layoutMonitors()[0].scale, 1.0);
+        QVERIFY(!s.backend->canUndo() && s.backend->canRedo());
+        QCOMPARE(s.backend->status(), READY);
+
+        s.backend->redo();
+        QCOMPARE(positions(*s.backend), QList<QPoint>({{0, 0}, {2048, 100}}));
+        QCOMPARE(s.backend->layoutMonitors()[0].scale, 1.25);
+        QVERIFY(s.backend->canUndo() && !s.backend->canRedo());
+    }
+
+    void undoGoesBackOneStepAtATime()
+    {
+        FakeSession s;
+        s.backend->reload();
+        s.backend->select(0);
+        s.backend->setRotation(1);
+        s.backend->setRotation(2);
+        s.backend->setWorkspaceMonitor(3, "HDMI-A-1");
+        s.backend->undo();
+        QCOMPARE(s.backend->workspaceMap()->value(3), QString("eDP-2"));
+        QCOMPARE(s.backend->layoutMonitors()[0].transform, 2);
+        s.backend->undo();
+        QCOMPARE(s.backend->layoutMonitors()[0].transform, 1);
+        s.backend->undo();
+        QCOMPARE(s.backend->layoutMonitors()[0].transform, 0);
+        QVERIFY(!s.backend->canUndo());
+        s.backend->undo();  // nothing left: no change
+        QCOMPARE(s.backend->layoutMonitors()[0].transform, 0);
+    }
+
+    void undoBringsBackTheSelectionOfThatMoment()
+    {
+        FakeSession s;
+        s.backend->reload();
+        const int hdmi = indexOf(*s.backend, "HDMI-A-1");
+        s.backend->select(hdmi);
+        s.backend->setEnabled(false);
+        s.backend->select(0);
+        s.backend->undo();
+        QVERIFY(s.backend->layoutMonitors()[hdmi].enabled);
+        QCOMPARE(s.backend->selected(), hdmi);
+    }
+
+    void aWholeDragIsOneStep()
+    {
+        FakeSession s;
+        s.setMonitors({monitor("DP-1", 0, 0), monitor("DP-2", 1920, 0)});
+        s.backend->reload();
+        s.backend->beginDrag(1);
+        s.backend->dragTo(-50, 30, 0.1);
+        s.backend->dragTo(-120, 108, 0.1);
+        s.backend->dragTo(-191, 109, 0.1);
+        s.backend->endDrag();
+        QCOMPARE(positions(*s.backend), QList<QPoint>({{0, 0}, {0, 1080}}));
+        s.backend->undo();
+        QCOMPARE(positions(*s.backend), QList<QPoint>({{0, 0}, {1920, 0}}));
+        QVERIFY(!s.backend->canUndo());
+    }
+
+    void clicksAndRefusedActionsAreNotSteps()
+    {
+        FakeSession s;
+        s.setMonitors({monitor("DP-1", 0, 0), monitor("DP-2", 1920, 0, 1920, 1080, 1.0, true)});
+        s.backend->reload();
+        s.backend->beginDrag(0);  // a click: no movement
+        s.backend->endDrag();
+        s.backend->setEnabled(false);  // refused: the last enabled display
+        s.backend->setScale(1.0);      // the scale it already has
+        s.backend->select(1);          // selecting alone
+        QVERIFY(!s.backend->canUndo());
+        QVERIFY(!s.backend->unapplied());
+    }
+
+    void aNewChangeClearsRedo()
+    {
+        FakeSession s;
+        s.backend->reload();
+        s.backend->select(0);
+        s.backend->setRotation(1);
+        s.backend->undo();
+        QVERIFY(s.backend->canRedo());
+        s.backend->setRotation(2);
+        QVERIFY(!s.backend->canRedo());
+    }
+
+    void reloadClearsUndoAndRedo()
+    {
+        FakeSession s;
+        s.backend->reload();
+        s.backend->select(0);
+        s.backend->setRotation(1);
+        s.backend->setRotation(2);
+        s.backend->undo();
+        QVERIFY(s.backend->canUndo() && s.backend->canRedo());
+        s.backend->reload();
+        QVERIFY(!s.backend->canUndo() && !s.backend->canRedo());
+        QVERIFY(!s.backend->unapplied() && !s.backend->unsaved());
+    }
+
+    void unsavedFlagsFollowApplySaveAndUndo()
+    {
+        FakeSession s;
+        s.backend->reload();
+        QVERIFY(!s.backend->unapplied() && !s.backend->unsaved());
+
+        s.backend->select(0);
+        s.backend->setRotation(1);
+        QVERIFY(s.backend->unapplied() && s.backend->unsaved());
+
+        s.backend->apply();
+        QCOMPARE(s.backend->statusLevel(), QString("info"));
+        QVERIFY(!s.backend->unapplied() && s.backend->unsaved());  // applied, not saved
+
+        s.backend->save();
+        QCOMPARE(s.backend->statusLevel(), QString("info"));
+        QVERIFY(!s.backend->unapplied() && !s.backend->unsaved());
+
+        s.backend->undo();  // back to the layout before the save
+        QVERIFY(s.backend->unapplied() && s.backend->unsaved());
+        s.backend->redo();  // the saved layout again
+        QVERIFY(!s.backend->unapplied() && !s.backend->unsaved());
+    }
+
+    void failedApplyAndSaveKeepTheFlags()
+    {
+        FakeSession s;
+        s.backend->reload();
+        s.backend->select(0);
+        s.backend->setRotation(1);
+        s.set("eval.fail", "broken");
+        s.backend->apply();
+        QVERIFY(s.backend->unapplied() && s.backend->unsaved());
+        s.unset("eval.fail");
+        s.set("reload.fail", "socket closed");
+        s.backend->save();  // the file is written, but Hyprland did not reload it
+        QCOMPARE(s.backend->statusLevel(), QString("error"));
+        QVERIFY(!s.backend->unsaved());
+        QVERIFY(s.backend->unapplied());
+    }
+
     // ---------- N5 ----------
     void unsafeMonitorNamesAreRefused()  // N5
     {
