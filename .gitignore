@@ -2,6 +2,12 @@ __pycache__/
 *.pyc
 *.tmp
 
+# C++ build output and package files.
+/build/
+/pkgbuild/pkg/
+/pkgbuild/src/
+*.pkg.tar.*
+
 # Local Mesa do Mestre files. Don't ignore all of .claude/: project rules and skills are committed.
 /.claude/agents/mesa-*.md
 /.claude/mesa-library.json

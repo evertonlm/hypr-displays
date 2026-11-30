@@ -1,0 +1,22 @@
+#!/bin/sh
+set -eu
+
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+mkdir -p "$ROOT/build/tests"
+cd "$ROOT/build/tests"
+
+qmake6 "$ROOT/tests/hypr-displays_tests.pro"
+make -j"$(nproc)"
+QT_QPA_PLATFORM=offscreen ./hypr-displays_tests
+
+# --version must work without a display and without Hyprland, so scripts and
+# packaging can call it anywhere.
+"$ROOT/bin/build" >/dev/null
+VERSION="$(sed -n 's/^VERSION *= *//p' "$ROOT/hypr-displays.pro")"
+OUTPUT="$(env -u WAYLAND_DISPLAY -u DISPLAY -u HYPRLAND_INSTANCE_SIGNATURE -u QT_QPA_PLATFORM \
+    "$ROOT/build/hypr-displays" --version)"
+if [ "$OUTPUT" != "hypr-displays $VERSION" ]; then
+    echo "FAIL: --version printed '$OUTPUT', expected 'hypr-displays $VERSION'" >&2
+    exit 1
+fi
+echo "PASS: $OUTPUT (no display)"

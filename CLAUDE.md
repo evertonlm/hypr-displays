@@ -5,10 +5,12 @@ Fazer uma gestão das questões de monitores sem necessidade de tanto  conhecime
 
 **Stack:** Python
 
-## Comandos
-- Build: `python3 -m py_compile hypr_displays_core.py hypr-displays`
-- Testes: `python3 -m unittest discover -s tests -v` (rode antes de dizer que terminou)
-- Rodar: `./hypr-displays` (precisa de uma sessão do Hyprland)
+## Commands
+- Build: `bin/build` (C++ app, into `build/hypr-displays`)
+- Test: `bin/test` (run before saying you are done)
+- Run: `build/hypr-displays` (needs a Hyprland session)
+- Python app, until step 14 of `docs/planos/reescrita-cpp-qt.md`:
+  `python3 -m unittest discover -s tests -v` and `./hypr-displays`
 
 ## Convenções
 - (a preencher)
