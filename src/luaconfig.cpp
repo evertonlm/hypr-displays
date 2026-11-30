@@ -194,4 +194,38 @@ std::optional<QString> replaceBlock(const QString &text, const QString &block, Q
     return kept + "\n\n" + block + "\n";
 }
 
+namespace {
+const QString OMARCHY_ABSENT = QStringLiteral("hypr-displays: Omarchy workspace manager absent");
+
+// Python's str.strip().
+QString pythonStrip(const QString &text)
+{
+    qsizetype start = 0, end = text.size();
+    while (start < end && isPythonSpace(text[start]))
+        ++start;
+    while (end > start && isPythonSpace(text[end - 1]))
+        --end;
+    return text.mid(start, end - start);
+}
+}  // namespace
+
+QString omarchyCheckCode()
+{
+    return QString("assert(o and o.workspaces and type(o.workspaces.workspace_id) == \"function\", \"%1\")")
+        .arg(OMARCHY_ABSENT);
+}
+
+std::optional<bool> parseOmarchyCheck(int exitCode, const QString &output, QString *error)
+{
+    if (exitCode == 0)
+        return true;
+    // Hyprland prefixes the assert message with where it failed ("...:1: ").
+    const QString details = pythonStrip(output);
+    if (details.endsWith(": " + OMARCHY_ABSENT))
+        return false;
+    if (error)
+        *error = "Could not detect the workspace manager: " + details;
+    return std::nullopt;
+}
+
 }  // namespace luaconfig

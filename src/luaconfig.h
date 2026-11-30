@@ -44,4 +44,11 @@ QString makeBlock(const QStringList &lines);
 // block could eat the user's config below it, so never guess.
 std::optional<QString> replaceBlock(const QString &text, const QString &block, QString *error = nullptr);
 
+// The Lua that asks Hyprland whether Omarchy's per-monitor workspace manager
+// is loaded; hyprctl eval exits with 0 when it is.
+QString omarchyCheckCode();
+// Reads the answer of `hyprctl eval omarchyCheckCode()`: true or false, or no
+// value and `error` set when the answer is neither (Lua broken, no Hyprland).
+std::optional<bool> parseOmarchyCheck(int exitCode, const QString &output, QString *error = nullptr);
+
 }  // namespace luaconfig

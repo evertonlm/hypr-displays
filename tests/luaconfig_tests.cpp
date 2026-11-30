@@ -195,6 +195,44 @@ private slots:
         QCOMPARE(luaconfig::isSafeName(name), safe);
     }
 
+    // ---------- Omarchy check (hypr-displays:36-44) ----------
+    void omarchyCheckCodeIsThePythonOne()
+    {
+        QCOMPARE(omarchyCheckCode(),
+                 QString("assert(o and o.workspaces and type(o.workspaces.workspace_id) == \"function\", "
+                         "\"hypr-displays: Omarchy workspace manager absent\")"));
+    }
+
+    void parseOmarchyCheck_data()
+    {
+        QTest::addColumn<int>("exitCode");
+        QTest::addColumn<QString>("output");
+        QTest::addColumn<int>("expected");  // 1 manages, 0 does not, -1 error
+        QTest::newRow("success") << 0 << "" << 1;
+        QTest::newRow("success with output") << 0 << "ok\n" << 1;
+        QTest::newRow("absent") << 1 << "eval error: [string]:1: hypr-displays: Omarchy workspace manager absent\n" << 0;
+        QTest::newRow("absent, surrounded by spaces") << 1 << "  x: hypr-displays: Omarchy workspace manager absent  " << 0;
+        QTest::newRow("unexpected answer") << 1 << "syntax error near 'assert'" << -1;
+        QTest::newRow("message without the colon") << 1 << "hypr-displays: Omarchy workspace manager absent" << -1;
+        QTest::newRow("no output") << 2 << "" << -1;
+    }
+
+    void parseOmarchyCheck()
+    {
+        QFETCH(int, exitCode);
+        QFETCH(QString, output);
+        QFETCH(int, expected);
+        QString error;
+        const auto answer = luaconfig::parseOmarchyCheck(exitCode, output, &error);
+        if (expected < 0) {
+            QVERIFY(!answer.has_value());
+            QCOMPARE(error, "Could not detect the workspace manager: " + output.trimmed());
+        } else {
+            QCOMPARE(answer, std::optional<bool>(expected == 1));
+            QVERIFY(error.isEmpty());
+        }
+    }
+
     // ---------- Golden block ----------
     // tests/fixtures/expected-block.lua was written once by the Python app
     // (command in the commit that added it). The C++ block must be the same,
