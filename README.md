@@ -47,11 +47,17 @@ Not done yet, but planned: see [Limitations](#limitations).
 
 ## Requirements
 
-- Hyprland with the Lua config (0.56+). When Hyprland is not running, the
-  window says so.
+- **Hyprland 0.56 or newer, with the Lua config** (`hyprland.lua`). It does
+  not work with `hyprland.conf` (hyprlang, the format of older Hyprland
+  versions): Hyprland doesn't read the `hl.monitor(...)` lines the app saves,
+  and Apply sends Lua code through `hyprctl eval`. When Hyprland is not
+  running, the window says so.
 - Qt 6: `qt6-base`, `qt6-declarative` and `qt6-wayland`.
-- To build: `base-devel` (`gcc`, `make`, `makepkg`). Arch and Omarchy only,
-  since it installs as a pacman package.
+- **Arch and Arch-based distributions** to install: `bin/install` builds and
+  installs a pacman package with `makepkg`, so it needs `base-devel` (`gcc`,
+  `make`, `makepkg`). On other distributions you can build it with
+  `bin/build` (needs `qmake6`, `make`, a C++17 compiler and Qt 6) and run
+  `build/hypr-displays`. There is no installer and no launcher entry there.
 
 ## How to run
 
@@ -103,6 +109,33 @@ o.window({ class = "hypr-displays" }, { float = true, center = true, size = { 11
 
 Versions 0.2.0 and older used the class `io.github.evertonlm.HyprDisplays`.
 Rules with that class no longer match.
+
+## Without Omarchy
+
+The app saves to `~/.config/hypr/monitors.lua`. Omarchy's `hyprland.lua`
+already loads that file. Without Omarchy, load it from your own
+`~/.config/hypr/hyprland.lua`:
+
+```lua
+-- loads ~/.config/hypr/monitors.lua (the path is relative to hyprland.lua)
+require("monitors")
+```
+
+Or point the app at a file your config already loads, with
+`HYPR_DISPLAYS_CONFIG` (see [How it saves](#how-it-saves)). The Hyprland wiki
+explains
+[loading several config files](https://wiki.hypr.land/configuring/core/).
+
+What changes without Omarchy:
+
+- **Accent color:** the default yellow (`#FFD60A`), since there is no Omarchy
+  theme to follow. Window corners still follow Hyprland's
+  `decoration:rounding`.
+- **Language:** the window is in English.
+- **Workspaces:** the choice of monitor for workspaces 1–10 shows up, and
+  Save writes `hl.workspace_rule(...)` lines for them.
+- **Keybinding and floating window:** `o.bind` and `o.window` above are
+  Omarchy helpers. Use the plain `hl.bind` line instead.
 
 ## Keyboard shortcuts
 
