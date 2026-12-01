@@ -106,3 +106,12 @@ O Escriba parte deste arquivo na montagem.
 - **#24 Regra do GitHub:** o Maker ajusta os testes exigidos na etapa 14.
 - **#25 Dependência do hyprland:** o pacote não exige `hyprland`; a janela avisa quando ele não está rodando.
 - **#26 Publicação:** só instalação local por enquanto; decidir o AUR depois da 0.3.0.
+
+## Plano dos arranjos por conjunto de monitores (perguntas #28 a #32, sobre `docs/planos/arranjos-por-conjunto.md`)
+
+- **#28 Onde guardar (Q1):** dentro do `monitors.lua`, no trecho do app (S1).
+- **#29 Número de série (Q2):** marca, modelo **e número de série** (não a recomendada). O serial é gravado no
+  `monitors.lua`, mas nunca aparece na janela. Exceção à regra B1/A7 do plano, que precisa ser reescrita.
+- **#30 Testar o Lua (Q3):** usar o `lua` só nos testes (`bin/test` e CI), fora do `PKGBUILD`.
+- **#31 Nomes (Q4):** sem nome; cada arranjo aparece pelos monitores dele.
+- **#32 Tampa fechada (Q5):** com o Omarchy cuidando da tampa, o app não liga nem desliga a tela do notebook.
