@@ -1,4 +1,4 @@
-// Geometry tests, ported from tests/test_core.py (ParsingTest, MonitorTest
+// Geometry tests, ported from tests/test_core.py (tag v0.2.0; ParsingTest, MonitorTest
 // except test_lua, GeometryTest, SnapTest) with the same expected values, plus
 // the rounding rules the port depends on.
 
@@ -103,7 +103,7 @@ bool joined(const QList<Monitor> &mons, QString *why)
 
 #define VERIFY_JOINED(mons) do { QString why; QVERIFY2(joined(mons, &why), qPrintable(why)); } while (0)
 
-// test_every_scale_and_rotation_on_either_screen, step by step: the Python
+// test_every_scale_and_rotation_on_either_screen, step by step: the 0.2.0
 // loop keeps changing the same two monitors, so each row replays every step
 // before it and checks the layout after its own step.
 struct EveryStep {
@@ -271,7 +271,7 @@ private slots:
 
     void goingBackRestoresTheLayout_data()  // test_going_back_restores_the_layout
     {
-        QTest::addColumn<int>("pairs");  // the Python loop runs both pairs on the same monitors
+        QTest::addColumn<int>("pairs");  // the 0.2.0 loop runs both pairs on the same monitors
         QTest::newRow("scale 1.25 then 1") << 1;
         QTest::newRow("then rotate 90 and back") << 2;
     }
@@ -403,7 +403,7 @@ private slots:
         QList<Monitor> far{mon("A", 0, 0), mon("B", 5000, 0)};
         resize(far, 0, scaleTo(1.25));
         QCOMPARE(positions(far), QList<QPoint>({{0, 0}, {5000, 0}}));
-        // Python reuses the same A, now at scale 1.25, with a new C.
+        // The 0.2.0 test reuses the same A, now at scale 1.25, with a new C.
         QList<Monitor> near{far[0], mon("C", 2000, 0)};
         resize(near, 0, scaleTo(0.8));  // grows to 2400 wide, over C
         QCOMPARE(layoutProblems(near), Problems{});
@@ -542,8 +542,8 @@ private slots:
         QCOMPARE(scaleChoices(current, 1920, 1080), choices);
     }
 
-    // ---------- fitView (hypr-displays:233-240), values from Python ----------
-    void fitViewMatchesPython()
+    // ---------- fitView (hypr-displays:233-240), values from the 0.2.0 app ----------
+    void fitViewMatchesVersion020()
     {
         const auto data = fixture();
         QList<Monitor> mons{Monitor::fromJson(data[0]), Monitor::fromJson(data[1])};
@@ -628,11 +628,11 @@ private slots:
         QCOMPARE(snap({mon("B", 0, 0)}, 0, 7, 7, 20), QPoint(7, 7));
     }
 
-    // ---------- Rounding: the values Python gives, where C++ defaults differ ----------
-    void roundHalfEvenMatchesPython_data()
+    // ---------- Rounding: the values the 0.2.0 app gives, where C++ defaults differ ----------
+    void roundHalfEvenMatchesVersion020_data()
     {
         QTest::addColumn<double>("value");
-        QTest::addColumn<double>("python");   // round(value) in Python
+        QTest::addColumn<double>("expected");  // round(value) in the 0.2.0 app
         QTest::addColumn<double>("stdRound"); // std::round, which rounds halves away from zero
         QTest::newRow("0.5") << 0.5 << 0.0 << 1.0;
         QTest::newRow("1.5") << 1.5 << 2.0 << 2.0;
@@ -645,16 +645,16 @@ private slots:
         QTest::newRow("just below a half") << 0.49999999999999994 << 0.0 << 0.0;
     }
 
-    void roundHalfEvenMatchesPython()
+    void roundHalfEvenMatchesVersion020()
     {
         QFETCH(double, value);
-        QFETCH(double, python);
+        QFETCH(double, expected);
         QFETCH(double, stdRound);
-        QCOMPARE(roundHalfEven(value), python);
+        QCOMPARE(roundHalfEven(value), expected);
         QCOMPARE(std::round(value), stdRound);  // documents why the helper exists
     }
 
-    // Python's round() returns an int, which has no negative zero; a -0 would
+    // The 0.2.0 app's round() returned an int, which has no negative zero; a -0 would
     // show up as "-0" when a position is written out.
     void roundHalfEvenNeverGivesNegativeZero()
     {
@@ -665,10 +665,10 @@ private slots:
         QCOMPARE(formatNumber(roundHalfEven(-0.3)), QString("0"));
     }
 
-    void roundToTwoDigitsMatchesPython_data()
+    void roundToTwoDigitsMatchesVersion020_data()
     {
         QTest::addColumn<double>("value");
-        QTest::addColumn<QString>("label");  // mode_label((1, 1, value)) in Python
+        QTest::addColumn<QString>("label");  // mode_label((1, 1, value)) in the 0.2.0 app
         QTest::newRow("59.945 is just above the half") << 59.945 << "1x1 @ 59.95 Hz";
         QTest::newRow("59.935") << 59.935 << "1x1 @ 59.94 Hz";
         QTest::newRow("60.005") << 60.005 << "1x1 @ 60.01 Hz";
@@ -678,17 +678,17 @@ private slots:
         QTest::newRow("143.995 becomes a whole number") << 143.995 << "1x1 @ 144 Hz";
     }
 
-    void roundToTwoDigitsMatchesPython()
+    void roundToTwoDigitsMatchesVersion020()
     {
         QFETCH(double, value);
         QFETCH(QString, label);
         QCOMPARE(modeLabel(Mode{1, 1, value}), label);
     }
 
-    void formatNumberMatchesPython_data()
+    void formatNumberMatchesVersion020_data()
     {
         QTest::addColumn<double>("value");
-        QTest::addColumn<QString>("python");  // fmt_num(value) in Python
+        QTest::addColumn<QString>("expected");  // fmt_num(value) in the 0.2.0 app
         QTest::newRow("0") << 0.0 << "0";
         QTest::newRow("-0") << -0.0 << "-0";
         QTest::newRow("4/3 scale") << 1.3333333 << "1.333333";
@@ -701,11 +701,11 @@ private slots:
         QTest::newRow("large") << 123456789.5 << "123456789.5";
     }
 
-    void formatNumberMatchesPython()
+    void formatNumberMatchesVersion020()
     {
         QFETCH(double, value);
-        QFETCH(QString, python);
-        QCOMPARE(formatNumber(value), python);
+        QFETCH(QString, expected);
+        QCOMPARE(formatNumber(value), expected);
     }
 
     // The window runs in the user's locale; the Lua config needs a decimal

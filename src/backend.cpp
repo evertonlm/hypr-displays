@@ -135,7 +135,7 @@ void Backend::reload()
         return;
     }
     if (!*omarchy.value) {
-        // Like the Python app, missing workspace rules are not an error.
+        // Like the 0.2.0 app, missing workspace rules are not an error.
         const auto rules = m_hyprland.workspaceRules();
         const auto open = m_hyprland.workspaces();
         if (!open) {

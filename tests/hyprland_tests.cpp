@@ -86,7 +86,7 @@ private slots:
         QVERIFY2(rules, qPrintable(rules.error));
         QCOMPARE(rules.value->at(0).toObject().value("workspaceString").toString(), QString("1"));
 
-        // The same arguments as the Python app.
+        // The same arguments as the 0.2.0 app.
         QCOMPARE(fake.loggedCalls(), QStringList({"monitors all -j", "workspaces -j", "workspacerules -j"}));
     }
 

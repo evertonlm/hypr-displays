@@ -1,6 +1,6 @@
-// Lua output tests, ported from tests/test_core.py (MonitorTest.test_lua,
+// Lua output tests, ported from tests/test_core.py (tag v0.2.0; MonitorTest.test_lua,
 // WorkspacesTest, ConfigBlockTest) with the same expected values, plus
-// isSafeName and a golden block made by the Python app.
+// isSafeName and a golden block made by the 0.2.0 app.
 
 #include <QFile>
 #include <QJsonArray>
@@ -75,9 +75,9 @@ private slots:
         QCOMPARE(ws.keys(), QList<int>({1, 2, 3, 4, 5, 6, 7, 8, 9, 10}));
     }
 
-    // Python's isdigit() and int() take any Unicode decimal digit; keep the
+    // The 0.2.0 app's isdigit() and int() took any Unicode decimal digit; keep the
     // same rule so both versions read the same workspace rules.
-    void workspaceRulesReadDecimalDigitsLikePython()
+    void workspaceRulesReadUnicodeDecimalDigits()
     {
         const QJsonArray rules{
             QJsonObject{{"workspaceString", QString::fromUtf8("\u0663")}, {"monitor", "HDMI-A-1"}},      // Arabic-Indic 3
@@ -196,7 +196,7 @@ private slots:
     }
 
     // ---------- Omarchy check (hypr-displays:36-44) ----------
-    void omarchyCheckCodeIsThePythonOne()
+    void omarchyCheckCodeIsTheVersion020One()
     {
         QCOMPARE(omarchyCheckCode(),
                  QString("assert(o and o.workspaces and type(o.workspaces.workspace_id) == \"function\", "
@@ -234,17 +234,17 @@ private slots:
     }
 
     // ---------- Golden block ----------
-    // tests/fixtures/expected-block.lua was written once by the Python app
+    // tests/fixtures/expected-block.lua was written once by the 0.2.0 app
     // (command in the commit that added it). The C++ block must be the same,
     // byte for byte, also where the locale writes numbers with a comma.
-    void blockIsTheSameAsThePythonApps_data()
+    void blockIsTheSameAsVersion020s_data()
     {
         QTest::addColumn<QByteArray>("numericLocale");
         QTest::newRow("C") << QByteArray("C");
         QTest::newRow("pt_BR") << QByteArray("pt_BR.UTF-8");
     }
 
-    void blockIsTheSameAsThePythonApps()
+    void blockIsTheSameAsVersion020s()
     {
         QFETCH(QByteArray, numericLocale);
         QFile file(QFINDTESTDATA("fixtures/expected-block.lua"));

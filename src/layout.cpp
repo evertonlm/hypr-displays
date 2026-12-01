@@ -1,4 +1,4 @@
-// Ported from hypr_displays_core.py. Keep the same rounding, number format and
+// Ported from hypr_displays_core.py (tag v0.2.0). Keep the same rounding, number format and
 // order of candidates, so both versions place screens on the same points.
 
 #include "layout.h"
@@ -18,7 +18,7 @@ namespace layout {
 
 namespace {
 
-// Python's f"{value:.{digits}f}": the exact binary value rounded to the
+// Fixed-point format as the 0.2.0 app wrote it: the exact binary value rounded to the
 // nearest decimal, ties to even. std::to_chars does the same and, unlike
 // printf, never uses the locale's decimal comma (pt-BR would write "1,25"
 // into the Lua config).
@@ -41,7 +41,7 @@ std::pair<double, double> spans(const Rect &a, const Rect &b)
 double roundHalfEven(double value)
 {
     // nearbyint uses the current rounding mode, which is to-nearest-even by
-    // default. Adding 0.0 turns -0 into 0: Python's round() gives an int,
+    // default. Adding 0.0 turns -0 into 0: the 0.2.0 app's round() gave an int,
     // which has no negative zero.
     return std::nearbyint(value) + 0.0;
 }
@@ -71,7 +71,7 @@ QString modeLabel(const Mode &mode)
 
 std::optional<Mode> parseMode(const QString &text)
 {
-    // Anchored at the start only, like Python's re.match.
+    // Anchored at the start only, like the 0.2.0 app's re.match.
     static const QRegularExpression pattern(R"(^(\d+)x(\d+)@([\d.]+)Hz)");
     const auto match = pattern.match(text);
     if (!match.hasMatch())
@@ -116,7 +116,7 @@ Monitor Monitor::fromJson(const QJsonObject &data)
     m.scale = data.value("scale").toDouble();
     if (m.scale == 0)
         m.scale = 1.0;
-    // Python's % is never negative.
+    // A remainder that is never negative, like the 0.2.0 app's %.
     m.transform = ((data.value("transform").toInt() % 4) + 4) % 4;
     m.enabled = !data.value("disabled").toBool();
     return m;
@@ -203,7 +203,7 @@ void normalize(QList<Monitor> &monitors)
 namespace {
 
 // The rect of every monitor that was enabled before the change, by index;
-// empty for the others. Same order as the monitors, like Python's dict.
+// empty for the others. Same order as the monitors, like the 0.2.0 app's dict.
 using Before = QList<std::optional<Rect>>;
 
 // Offset of the child along the shared edge, after the parent's edge goes from oldLen to newLen.
@@ -285,7 +285,7 @@ QPointF freeSpot(const QList<Monitor> &monitors, int index, QPointF wanted, cons
         for (double x : along(r.x, r.width, s.width, wanted.x(), xs))
             spots << QPointF(x, roundHalfEven(r.y + r.height)) << QPointF(x, roundHalfEven(r.y - s.height));
     }
-    // Like Python's min(): the first of equal distances wins. Python says this
+    // Like the 0.2.0 app's min(): the first of equal distances wins. The 0.2.0 app says this
     // list is never empty (the right side of the rightmost placed screen is
     // always free) and would raise if it were; here the screen stays at `wanted`.
     std::optional<QPointF> best;
@@ -345,7 +345,7 @@ void resize(QList<Monitor> &monitors, int index, const Change &change)
         m.scale = *change.scale;
     if (change.transform)
         m.transform = *change.transform;
-    // Exact comparison, like Python's tuples (QSizeF would compare fuzzily).
+    // Exact comparison, like the 0.2.0 app's tuples (QSizeF would compare fuzzily).
     if (before[index] && !(m.size() == Size{before[index]->width, before[index]->height})) {
         reflow(monitors, index, before);
         normalize(monitors);
@@ -508,7 +508,7 @@ QPoint snap(const QList<Monitor> &monitors, int index, double nx, double ny, dou
         if (i == index || !o.enabled)
             continue;
         const Rect r = o.rect();
-        // Same candidates in the same order as Python: the first of equal distances wins.
+        // Same candidates in the same order as the 0.2.0 app: the first of equal distances wins.
         for (double c : {r.x + r.width, r.x - s.width, r.x, r.x + r.width - s.width, r.x + (r.width - s.width) / 2}) {
             if (std::abs(c - nx) < distX) {
                 bestX = c;

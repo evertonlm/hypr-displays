@@ -3,7 +3,7 @@ import QtQuick.Controls
 import QtQuick.Controls.Material
 
 // The monitors drawn to scale. Dragging one moves it with the Backend's snap;
-// the view stays frozen during the drag, like the Python app
+// the view stays frozen during the drag, like the 0.2.0 app
 // (hypr-displays:284-305), so the screen does not slide under the pointer.
 Item {
     id: canvas

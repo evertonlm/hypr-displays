@@ -3,7 +3,7 @@
 // Monitor geometry for hypr-displays: parsing, logical sizes, overlap and
 // touch checks, and snapping. Plain values only: no QObject, no QML, no
 // processes and no files, so it is tested on its own. Ported line by line from
-// hypr_displays_core.py, with Python's rounding and number format.
+// the 0.2.0 app's layout code, with its rounding and number format.
 
 #include <QJsonObject>
 #include <QList>
@@ -62,11 +62,11 @@ struct Problems {
     bool operator==(const Problems &o) const { return errors == o.errors && warnings == o.warnings; }
 };
 
-// Python's round(): halves go to the even neighbour (2.5 -> 2), unlike std::round.
+// Round half to even, like the 0.2.0 app's round(): halves go to the even neighbour (2.5 -> 2), unlike std::round.
 double roundHalfEven(double value);
-// Python's round(value, digits), decimal-correct (round(59.945, 2) == 59.95).
+// The 0.2.0 app's round(value, digits), decimal-correct (round(59.945, 2) == 59.95).
 double roundTo(double value, int digits);
-// Python's f"{value:.6f}" without trailing zeros: 1.25 -> "1.25", 60.0 -> "60".
+// The 0.2.0 app's "%.6f" without trailing zeros: 1.25 -> "1.25", 60.0 -> "60".
 QString formatNumber(double value);
 QString modeLabel(const Mode &mode);
 std::optional<Mode> parseMode(const QString &text);

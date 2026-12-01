@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.3.0 — 2026-12-01
 
 The app is rewritten in C++ with Qt Quick, the way Omarchy's own apps are
 built. It does what 0.2.0 does, plus:
@@ -25,6 +25,13 @@ built. It does what 0.2.0 does, plus:
   missing, failing or not answering, no monitors, file not readable or not
   writable, backup failed, reload failed.
 - Apply and Save refuse a monitor name that isn't a plain connector name.
+- Apply and Save check the session before and after: they stop when the
+  monitors changed outside the app (Omarchy's scale control, for example)
+  and ask for Reload, and when Hyprland takes only part of an applied layout,
+  Apply puts the previous one back and says which monitor differs.
+- The scale list only offers scales Hyprland accepts for each resolution
+  (whole logical pixels): 1.5 on a 2560x1600 screen is offered as 1.6, and a
+  new resolution moves a scale that no longer fits to the nearest valid one.
 
 ## 0.2.0 — 2026-11-30
 

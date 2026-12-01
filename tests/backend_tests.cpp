@@ -962,7 +962,7 @@ private slots:
         s.backend.setScale(1.5);
         QCOMPARE(s.backend.layoutMonitors()[0].scale, 1.6);
         // 2560x1600 / 1.6 = 1600x1000; HDMI-A-1 (1080 high) stays centered on it,
-        // the same positions the Python core gives for scale 1.6.
+        // the same positions the 0.2.0 app gives for scale 1.6.
         QCOMPARE(positions(s.backend), QList<QPoint>({{0, 40}, {1600, 0}}));
         s.backend.apply();
         QCOMPARE(s.backend.statusLevel(), QString("info"));

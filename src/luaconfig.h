@@ -3,8 +3,8 @@
 // The Lua that hypr-displays writes: hl.monitor() and hl.workspace_rule()
 // lines, the workspace moves for Apply and Save, and the managed block inside
 // monitors.lua. Text in, text out: no QObject, no QML, no processes and no
-// files. Ported from hypr_displays_core.py, so the block stays byte for byte
-// the same as the Python app's.
+// files. Ported from hypr_displays_core.py (tag v0.2.0), so the block stays byte for byte
+// the same as the 0.2.0 app's.
 
 #include <QJsonArray>
 #include <QList>

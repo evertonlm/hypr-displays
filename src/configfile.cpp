@@ -46,7 +46,7 @@ ConfigFile::ConfigFile(const QString &path) : m_path(path) {}
 
 QString ConfigFile::defaultPath()
 {
-    // Like Python's os.path.expanduser for "~" and "~/...".
+    // Like the 0.2.0 app (expanduser) for "~" and "~/...".
     const QString configured = qEnvironmentVariable("HYPR_DISPLAYS_CONFIG");
     if (configured.isEmpty())
         return QDir::homePath() + "/.config/hypr/monitors.lua";

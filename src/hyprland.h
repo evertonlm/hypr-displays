@@ -37,7 +37,7 @@ private:
     struct Run {
         QString error;  // set when hyprctl could not run or did not finish
         int exitCode = 0;
-        QString output;  // stdout + stderr, like Python's result.stdout + result.stderr
+        QString output;  // stdout + stderr, like the 0.2.0 app read it
         QByteArray stdOut;
     };
     Run run(const QStringList &arguments) const;

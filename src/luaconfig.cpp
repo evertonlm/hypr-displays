@@ -1,5 +1,5 @@
-// Ported from hypr_displays_core.py. The text must stay byte for byte the
-// same as the Python app's: tests/fixtures/expected-block.lua checks it.
+// Ported from hypr_displays_core.py (tag v0.2.0). The text must stay byte for byte the
+// same as the 0.2.0 app's: tests/fixtures/expected-block.lua checks it.
 
 #include "luaconfig.h"
 
@@ -16,9 +16,9 @@ namespace luaconfig {
 
 namespace {
 
-// Python's str.isspace(): Unicode spaces plus the ASCII separators \x1c-\x1f,
+// Whitespace as the 0.2.0 app's str.isspace() saw it: Unicode spaces plus the ASCII separators \x1c-\x1f,
 // which QChar::isSpace() leaves out.
-bool isPythonSpace(QChar c)
+bool isUnicodeSpace(QChar c)
 {
     const auto direction = c.direction();
     return c.category() == QChar::Separator_Space || direction == QChar::DirWS || direction == QChar::DirB
@@ -28,14 +28,14 @@ bool isPythonSpace(QChar c)
 bool isBlank(const QString &text)
 {
     for (QChar c : text)
-        if (!isPythonSpace(c))
+        if (!isUnicodeSpace(c))
             return false;
     return true;
 }
 
-// int(text) when text.isdigit() in Python: any Unicode decimal digits (an
+// int(text) when text.isdigit() in the 0.2.0 app: any Unicode decimal digits (an
 // Arabic-Indic "٣" is 3). Other digits, like "²", are not decimal and are
-// refused (Python would fail on them).
+// refused (the 0.2.0 app would fail on them).
 std::optional<int> workspaceNumber(const QString &text)
 {
     const QList<uint> chars = text.toUcs4();
@@ -76,7 +76,7 @@ QString monitorLua(const Monitor &m)
 {
     if (!m.enabled)
         return QString("hl.monitor({ output = \"%1\", disabled = true })").arg(m.name);
-    // int() in Python truncates toward zero; so does the cast.
+    // int() in the 0.2.0 app truncated toward zero; so does the cast.
     QStringList parts{
         QString("output = \"%1\"").arg(m.name),
         QString("mode = \"%1x%2@%3\"").arg(m.mode.width).arg(m.mode.height)
@@ -115,7 +115,7 @@ WorkspaceMap initialWorkspaceMap(const QList<Monitor> &monitors, const QJsonArra
     }
     if (enabled.isEmpty())
         enabled = names;
-    // Python fails here without any monitor; the map then stays partial.
+    // The 0.2.0 app failed here without any monitor; the map then stays partial.
     if (!enabled.isEmpty())
         for (int n = FIRST_WORKSPACE; n <= LAST_WORKSPACE; ++n)
             if (!map.contains(n))
@@ -143,7 +143,7 @@ QStringList luaLines(const QList<Monitor> &monitors, const std::optional<Workspa
 
 QStringList workspaceMoves(const QJsonArray &openWorkspaces, const WorkspaceMap &workspaces)
 {
-    // Like Python's dict, a later entry for the same id wins.
+    // Like the 0.2.0 app's dict, a later entry for the same id wins.
     QMap<int, QString> current;
     for (const auto &value : openWorkspaces) {
         const QJsonObject ws = value.toObject();
@@ -199,13 +199,13 @@ std::optional<QString> replaceBlock(const QString &text, const QString &block, Q
 namespace {
 const QString OMARCHY_ABSENT = QStringLiteral("hypr-displays: Omarchy workspace manager absent");
 
-// Python's str.strip().
-QString pythonStrip(const QString &text)
+// Strip whitespace at both ends, like the 0.2.0 app's str.strip().
+QString stripSpace(const QString &text)
 {
     qsizetype start = 0, end = text.size();
-    while (start < end && isPythonSpace(text[start]))
+    while (start < end && isUnicodeSpace(text[start]))
         ++start;
-    while (end > start && isPythonSpace(text[end - 1]))
+    while (end > start && isUnicodeSpace(text[end - 1]))
         --end;
     return text.mid(start, end - start);
 }
@@ -222,7 +222,7 @@ std::optional<bool> parseOmarchyCheck(int exitCode, const QString &output, QStri
     if (exitCode == 0)
         return true;
     // Hyprland prefixes the assert message with where it failed ("...:1: ").
-    const QString details = pythonStrip(output);
+    const QString details = stripSpace(output);
     if (details.endsWith(": " + OMARCHY_ABSENT))
         return false;
     if (error)

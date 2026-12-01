@@ -182,7 +182,7 @@ installed as an Arch package with `makepkg`.
 ```
 src/        the app: logic (layout, luaconfig), hyprctl calls (hyprland),
             config file (configfile), app state (backend) and the QML window
-tests/      Qt Test tests for the C++ in src/ (not main.cpp), plus the Python tests
+tests/      Qt Test tests for the C++ in src/ (not main.cpp)
 bin/        build, test and install scripts
 pkgbuild/   PKGBUILD, .desktop file and icon
 ```
@@ -196,10 +196,6 @@ build/hypr-displays        # runs the build (needs a Hyprland session)
 The tests need no display and no Hyprland: they use a fake `hyprctl` and
 temporary files. GitHub Actions runs them on every push, in an Arch container.
 New logic goes in the logic files, with a test first.
-
-The Python version (`hypr-displays`, `hypr_displays_core.py`,
-`tests/test_*.py`, `install.sh`) stays in the repository until 0.3.0 is
-released. Its tests run with `python3 -m unittest discover -s tests -v`.
 
 ## Contributing
 
