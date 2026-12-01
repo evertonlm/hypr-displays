@@ -101,6 +101,35 @@ bool joined(const QList<Monitor> &mons, QString *why)
     return true;
 }
 
+// Layouts for the turn-off tests: rows, columns, grids, mixed sizes and
+// offsets, all joined to start with.
+QList<QList<Monitor>> testLayouts()
+{
+    return {
+        {mon("A", 0, 0), mon("B", 1920, 0), mon("C", 3840, 0)},
+        {mon("A", 0, 0), mon("B", 1920, 0), mon("C", 3840, 0), mon("D", 5760, 0)},
+        {mon("A", 0, 0), mon("B", 0, 1080), mon("C", 0, 2160)},
+        {mon("A", 0, 0), mon("B", 1920, 0), mon("C", 0, 1080), mon("D", 1920, 1080)},
+        {mon("A", 0, 0), mon("B", 1920, 0), mon("C", 3840, 0), mon("D", 0, 1080), mon("E", 1920, 1080), mon("F", 3840, 1080),
+         mon("G", 0, 2160), mon("H", 1920, 2160), mon("I", 3840, 2160)},
+        {mon("A", 0, 260, 1920, 1080), mon("B", 1920, 0, 2560, 1600), mon("C", 4480, 520, 1280, 1024)},
+        {mon("A", 0, 0, 2560, 1600, 1.25), mon("B", 2048, 100), mon("C", 3968, 100, 1080, 1920, 1.0, 1)},
+        {mon("A", 0, 0), mon("B", 1920, 0), mon("C", 1920, 1080)},  // an L
+        {mon("T", 320, 0, 1280, 720), mon("M", 0, 720), mon("L", -1920, 720), mon("R", 1920, 720), mon("D", 320, 1800, 1280, 720)},
+        // Branches with offsets: the middle one has neighbours on three sides, not lined up.
+        {mon("M", 0, 0, 2560, 1440), mon("L", -1920, 900), mon("R", 2560, -500), mon("D", 1800, 1440, 1280, 1024),
+         mon("U", -300, -1080)},
+        {mon("A", 0, 0, 1280, 1024), mon("B", 1280, 300, 3840, 2160, 2.0), mon("C", 3200, 0, 1366, 768), mon("D", 1500, 1380)},
+        // Found by a random check: branches where shrinking the monitor on one axis is not enough.
+        {mon("M0", 0, 1024, 1920, 1080, 1.25, 0), mon("M1", 128, 0, 1280, 1024, 1, 0), mon("M2", 1536, 1024, 2560, 1600, 1.25, 0),
+         mon("M3", 2080, 2304, 1920, 1080, 2, 0), mon("M4", 1737, 512, 1366, 768, 1.5, 0)},
+        {mon("M0", 0, 720, 2560, 1600, 1.25, 0), mon("M1", 2048, 780, 1280, 1024, 2, 0), mon("M2", 64, 2000, 3840, 2160, 2, 0),
+         mon("M3", 2688, 604, 1920, 1080, 1.25, 0), mon("M4", 0, 0, 1920, 1080, 1.5, 0)},
+        {mon("M0", 3051, 0, 1366, 768, 2, 1), mon("M1", 1707, 683, 3840, 2160, 1.25, 0), mon("M2", 0, 825, 2560, 1600, 1.5, 0),
+         mon("M3", 3435, 0, 1366, 768, 1.5, 0)},
+    };
+}
+
 #define VERIFY_JOINED(mons) do { QString why; QVERIFY2(joined(mons, &why), qPrintable(why)); } while (0)
 
 // test_every_scale_and_rotation_on_either_screen, step by step: the 0.2.0
@@ -456,6 +485,84 @@ private slots:
         QList<Monitor> mons{mon("A", 10, 10), mon("B", 1930, 10)};
         QVERIFY(enable(mons, 1, true));
         QCOMPARE(positions(mons), QList<QPoint>({{10, 10}, {1930, 10}}));
+    }
+
+    // ---------- turning off a monitor in the middle (plan, step 15) ----------
+    void disablingTheMiddleOfARowPullsTheNextOneIn()
+    {
+        QList<Monitor> mons{mon("A", 0, 0), mon("B", 1920, 0), mon("C", 3840, 0)};
+        QVERIFY(enable(mons, 1, false));
+        QCOMPARE(position(mons[0]), QPoint(0, 0));
+        QCOMPARE(position(mons[2]), QPoint(1920, 0));  // against A, where B began
+        VERIFY_JOINED(mons);
+    }
+
+    void disablingKeepsTheSideAndAlignment()
+    {
+        // C was bottom-aligned with a taller B; it keeps that height against A.
+        QList<Monitor> mons{mon("A", 0, 0), mon("B", 1920, 0, 2560, 1440), mon("C", 4480, 360)};
+        QVERIFY(enable(mons, 1, false));
+        QCOMPARE(position(mons[2]), QPoint(1920, 360));
+        VERIFY_JOINED(mons);
+        // Mirrored: A on the right of B, C on its left. C stays, A comes to it.
+        QList<Monitor> left{mon("C", 0, 0), mon("B", 1920, 0), mon("A", 3840, 0)};
+        QVERIFY(enable(left, 1, false));
+        QCOMPARE(position(left[0]), QPoint(0, 0));
+        QCOMPARE(position(left[2]), QPoint(1920, 0));
+        VERIFY_JOINED(left);
+    }
+
+    void disablingTheMiddleOfAColumnPullsTheOneBelowUp()
+    {
+        QList<Monitor> mons{mon("A", 0, 0), mon("B", 0, 1080), mon("C", 320, 2160, 1280, 720)};
+        QVERIFY(enable(mons, 1, false));
+        QCOMPARE(position(mons[0]), QPoint(0, 0));
+        QCOMPARE(position(mons[2]), QPoint(320, 1080));  // up against A, still centered
+        VERIFY_JOINED(mons);
+    }
+
+    void disablingAnEndOrARingMemberMovesNothing()
+    {
+        QList<Monitor> row{mon("A", 0, 0), mon("B", 1920, 0), mon("C", 3840, 0)};
+        QVERIFY(enable(row, 2, false));
+        QCOMPARE(positions(row), QList<QPoint>({{0, 0}, {1920, 0}, {3840, 0}}));
+        // The centre of a 3x3 grid: the eight around it still form a ring.
+        QList<Monitor> grid;
+        for (int r = 0; r < 3; ++r)
+            for (int c = 0; c < 3; ++c)
+                grid << mon(QString("M%1%2").arg(r).arg(c), 1920 * c, 1080 * r);
+        const QList<QPoint> before = positions(grid);
+        QVERIFY(enable(grid, 4, false));
+        QCOMPARE(positions(grid), before);
+    }
+
+    void monitorEnabledAgainStillGoesToTheRight()  // B10
+    {
+        QList<Monitor> mons{mon("A", 0, 0), mon("B", 1920, 0), mon("C", 3840, 0)};
+        QVERIFY(enable(mons, 1, false));
+        QVERIFY(enable(mons, 1, true));
+        QCOMPARE(positions(mons), QList<QPoint>({{0, 0}, {3840, 0}, {1920, 0}}));
+        VERIFY_JOINED(mons);
+    }
+
+    // Any monitor of any of these layouts can be turned off without an
+    // overlap or a screen left alone.
+    void disablingAnyMonitorKeepsTheLayoutJoined_data()
+    {
+        QTest::addColumn<int>("layoutIndex");
+        QTest::addColumn<int>("index");
+        for (int l = 0; l < testLayouts().size(); ++l)
+            for (int i = 0; i < testLayouts()[l].size(); ++i)
+                QTest::addRow("layout %d, monitor %d", l, i) << l << i;
+    }
+
+    void disablingAnyMonitorKeepsTheLayoutJoined()
+    {
+        QFETCH(int, layoutIndex);
+        QFETCH(int, index);
+        QList<Monitor> mons = testLayouts()[layoutIndex];
+        QVERIFY(enable(mons, index, false));
+        VERIFY_JOINED(mons);
     }
 
     // ---------- scales Hyprland accepts (mission 26) ----------

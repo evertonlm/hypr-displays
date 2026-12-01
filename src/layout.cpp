@@ -13,6 +13,7 @@
 #include <cmath>
 #include <limits>
 #include <numeric>
+#include <tuple>
 
 namespace layout {
 
@@ -352,6 +353,150 @@ void resize(QList<Monitor> &monitors, int index, const Change &change)
     }
 }
 
+namespace {
+
+// True when the mouse can reach every enabled monitor from any other one.
+bool allJoined(const QList<Monitor> &monitors)
+{
+    QList<int> on;
+    for (int i = 0; i < monitors.size(); ++i)
+        if (monitors[i].enabled)
+            on.append(i);
+    if (on.size() <= 1)
+        return true;
+    QList<int> reached{on.first()};
+    for (int k = 0; k < reached.size(); ++k)
+        for (int other : on)
+            if (!reached.contains(other) && touches(monitors[reached[k]], monitors[other]))
+                reached.append(other);
+    return reached.size() == on.size();
+}
+
+// Turns off monitors[index], which was holding the layout together. The
+// monitor is first shrunk to nothing along one axis and the step-5 reflow
+// places the screens around it again, so the one on its far side moves onto
+// its near edge with the same side and alignment (A | B | C becomes A | C).
+// The axis where it sits between two screens comes first; the other is
+// tried when that leaves someone alone. Returns the first collapse that
+// joins everybody, or else the first one tried, with `joined` false.
+QList<Monitor> closeGap(const QList<Monitor> &monitors, int index, bool *joined)
+{
+    Before before;
+    for (const auto &m : monitors)
+        before.append(m.enabled ? std::optional<Rect>(m.rect()) : std::nullopt);
+    const Rect gone = *before[index];
+    bool left = false, right = false, above = false, below = false;
+    for (int i = 0; i < monitors.size(); ++i) {
+        if (i == index || !before[i] || !rectsTouch(gone, *before[i]))
+            continue;
+        const Rect &r = *before[i];
+        if (std::abs(spans(gone, r).first) <= EPS)  // side by side
+            (r.x < gone.x ? left : right) = true;
+        else
+            (r.y < gone.y ? above : below) = true;
+    }
+    const bool widthFirst = !(above && below && !(left && right));
+    std::optional<QList<Monitor>> first;
+    for (bool width : {widthFirst, !widthFirst}) {
+        QList<Monitor> trial = monitors;
+        Monitor &m = trial[index];
+        const Mode mode = m.mode;
+        // Logical width comes from the mode height when the monitor is turned 90 or 270 degrees.
+        int &side = (width != bool(m.transform % 2)) ? m.mode.width : m.mode.height;
+        side = 0;
+        reflow(trial, index, before);
+        m.mode = mode;
+        m.enabled = false;
+        if (allJoined(trial)) {
+            *joined = true;
+            return trial;
+        }
+        if (!first)
+            first = trial;
+    }
+    *joined = false;
+    return *first;
+}
+
+// The groups of enabled monitors that touch each other, biggest first.
+QList<QList<int>> groups(const QList<Monitor> &monitors)
+{
+    QList<QList<int>> found;
+    QList<int> seen;
+    for (int start = 0; start < monitors.size(); ++start) {
+        if (!monitors[start].enabled || seen.contains(start))
+            continue;
+        QList<int> group{start};
+        for (int k = 0; k < group.size(); ++k)
+            for (int other = 0; other < monitors.size(); ++other)
+                if (monitors[other].enabled && !group.contains(other) && touches(monitors[group[k]], monitors[other]))
+                    group.append(other);
+        seen += group;
+        found.append(group);
+    }
+    std::stable_sort(found.begin(), found.end(), [](const QList<int> &a, const QList<int> &b) { return a.size() > b.size(); });
+    return found;
+}
+
+// The last resort when shrinking the monitor on one axis is not enough (it
+// had neighbours on several sides, not lined up): each group that is apart
+// moves as a block, by the smallest shift that makes it touch the biggest
+// group, sharing at least a quarter of the shorter edge, without overlapping
+// anything. False when some group finds no such place.
+bool joinGroups(QList<Monitor> &monitors)
+{
+    for (int round = 0; round < monitors.size(); ++round) {
+        const QList<QList<int>> found = groups(monitors);
+        if (found.size() <= 1)
+            return true;
+        const QList<int> &main = found.first();
+        std::optional<std::tuple<double, int, double, double>> best;  // cost, group, dx, dy
+        for (int g = 1; g < found.size(); ++g) {
+            for (int k : found[g]) {
+                for (int p : main) {
+                    const Rect a = monitors[k].rect(), b = monitors[p].rect();
+                    // Along the shared edge: no move if they already share enough, else the least that does.
+                    const auto slideInto = [](double start, double length, double otherStart, double otherLength) {
+                        const double need = std::min(length, otherLength) / 4;
+                        const double shared = std::min(start + length, otherStart + otherLength) - std::max(start, otherStart);
+                        if (shared >= need)
+                            return 0.0;
+                        return start > otherStart ? (otherStart + otherLength - need) - start : (otherStart + need - length) - start;
+                    };
+                    const double dy = slideInto(a.y, a.height, b.y, b.height), dx = slideInto(a.x, a.width, b.x, b.width);
+                    const std::pair<double, double> shifts[] = {
+                        {b.x + b.width - a.x, dy}, {b.x - a.x - a.width, dy}, {dx, b.y + b.height - a.y}, {dx, b.y - a.y - a.height}};
+                    for (const auto &[sx, sy] : shifts) {
+                        const double mx = roundHalfEven(sx), my = roundHalfEven(sy);
+                        bool clash = false;
+                        for (int moved : found[g]) {
+                            Rect r = monitors[moved].rect();
+                            r.x += mx;
+                            r.y += my;
+                            for (int other = 0; other < monitors.size() && !clash; ++other)
+                                clash = monitors[other].enabled && !found[g].contains(other) && rectsOverlap(r, monitors[other].rect());
+                        }
+                        if (clash)
+                            continue;
+                        const double cost = mx * mx + my * my;
+                        if (!best || cost < std::get<0>(*best))
+                            best = std::make_tuple(cost, g, mx, my);
+                    }
+                }
+            }
+        }
+        if (!best)
+            return false;
+        for (int moved : found[std::get<1>(*best)]) {
+            monitors[moved].x += std::get<2>(*best);
+            monitors[moved].y += std::get<3>(*best);
+        }
+    }
+    return allJoined(monitors);
+}
+
+}  // namespace
+
 bool enable(QList<Monitor> &monitors, int index, bool on)
 {
     Monitor &m = monitors[index];
@@ -363,6 +508,24 @@ bool enable(QList<Monitor> &monitors, int index, bool on)
             enabled += o.enabled;
         if (enabled <= 1)
             return false;
+        // Only when the others no longer touch: an end of a row, or the
+        // middle of a ring, leaves everybody where they are.
+        QList<Monitor> plain = monitors;
+        plain[index].enabled = false;
+        if (allJoined(plain)) {
+            monitors = plain;
+        } else {
+            bool joined = false;
+            QList<Monitor> closed = closeGap(monitors, index, &joined);
+            if (joined || joinGroups(closed))
+                monitors = closed;
+            else if (joinGroups(plain))
+                monitors = plain;
+            else
+                monitors = plain;  // nothing fits: the window warns that a screen is alone
+        }
+        normalize(monitors);
+        return true;
     }
     m.enabled = on;
     if (on) {

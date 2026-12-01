@@ -988,6 +988,22 @@ private slots:
         QCOMPARE(s.backend.statusLevel(), QString("info"));
     }
 
+    // ---------- turning off a monitor in the middle (plan, step 15) ----------
+    void disablingTheMiddleMonitorAndUndo()
+    {
+        FakeSession s;
+        s.setMonitors({monitor("DP-1", 0, 0), monitor("DP-2", 1920, 0), monitor("DP-3", 3840, 0)});
+        s.backend->reload();
+        s.backend->select(1);
+        s.backend->setEnabled(false);
+        QCOMPARE(positions(*s.backend), QList<QPoint>({{0, 0}, {1920, 0}, {1920, 0}}));
+        QVERIFY(!s.backend->layoutMonitors()[1].enabled);
+        QCOMPARE(s.backend->statusLevel(), QString("info"));  // nothing left alone
+        s.backend->undo();
+        QVERIFY(s.backend->layoutMonitors()[1].enabled);
+        QCOMPARE(positions(*s.backend), QList<QPoint>({{0, 0}, {1920, 0}, {3840, 0}}));
+    }
+
     // ---------- N5 ----------
     void unsafeMonitorNamesAreRefused()  // N5
     {

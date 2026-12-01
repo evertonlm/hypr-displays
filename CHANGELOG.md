@@ -25,6 +25,8 @@ built. It does what 0.2.0 does, plus:
   missing, failing or not answering, no monitors, file not readable or not
   writable, backup failed, reload failed.
 - Apply and Save refuse a monitor name that isn't a plain connector name.
+- Turning off a monitor in the middle no longer leaves a gap: the screens
+  beyond it move against the others, keeping their side and alignment.
 - Apply and Save check the session before and after: they stop when the
   monitors changed outside the app (Omarchy's scale control, for example)
   and ask for Reload, and when Hyprland takes only part of an applied layout,

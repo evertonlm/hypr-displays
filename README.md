@@ -25,6 +25,9 @@ next reload. `hypr-displays` writes plain `hl.monitor(...)` and
 - **Change resolution, scale and rotation** without opening gaps between the
   screens: the screens around the one you change move with it and keep their
   side and alignment.
+- **Turn a monitor off without leaving a gap:** turn off the middle one of
+  three and the one beyond it moves against the others, on the same side and
+  with the same alignment. Turned on again, a monitor goes to the right.
 - **Pick the monitor for each workspace** (1–10), or leave that to Omarchy:
   with Omarchy's per-monitor workspace manager active, the app shows no
   workspace choices and doesn't move workspaces.
