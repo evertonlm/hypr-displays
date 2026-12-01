@@ -8,6 +8,8 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QRegularExpression>
+#include <QSet>
 #include <QTemporaryDir>
 #include <QtTest>
 #include <memory>
@@ -148,6 +150,129 @@ QByteArray fixtureMonitors()
 }
 
 bool permissionsAreEnforced() { return geteuid() != 0; }
+
+// A compositor in memory: it applies the hl.monitor lines it gets through
+// eval and through reload (from the config file), like Hyprland, and can be
+// told to ignore the rules for some outputs or to show the old layout for a
+// few reads after a change.
+class SimulatedHyprland : public Hyprland {
+public:
+    explicit SimulatedHyprland(QJsonArray monitors, QString config) : live(std::move(monitors)), configPath(std::move(config)) {}
+
+    Answer<QJsonArray> monitors() const override
+    {
+        ++monitorReads;
+        if (staleReads > 0) {
+            --staleReads;
+            return {before, {}};
+        }
+        return {live, {}};
+    }
+    Answer<QJsonArray> workspaces() const override { return {QJsonArray(), {}}; }
+    Answer<QJsonArray> workspaceRules() const override { return {QJsonArray(), {}}; }
+    Answer<bool> omarchyManagesWorkspaces() const override { return {true, {}}; }
+    Answer<QString> configErrors() const override { return {QString(), {}}; }
+    Answer<QString> eval(const QString &code) const override
+    {
+        evals << code;
+        applyRules(code);
+        return {QString(), {}};
+    }
+    Answer<QString> reload() const override
+    {
+        QFile file(configPath);
+        if (file.open(QIODevice::ReadOnly))
+            applyRules(QString::fromUtf8(file.readAll()));
+        return {QString("ok"), {}};
+    }
+
+    // Omarchy's scale control, or anything else that changes the session outside the app.
+    void changeOutside(const QString &name, const QString &key, const QJsonValue &value)
+    {
+        for (int i = 0; i < live.size(); ++i) {
+            QJsonObject m = live[i].toObject();
+            if (m.value("name").toString() == name) {
+                m[key] = value;
+                live[i] = m;
+            }
+        }
+    }
+
+    QList<layout::Monitor> layout() const
+    {
+        QList<layout::Monitor> mons;
+        for (const auto &value : live)
+            mons << layout::Monitor::fromJson(value.toObject());
+        return mons;
+    }
+
+    mutable QJsonArray live, before;
+    QString configPath;
+    QSet<QString> ignored;          // outputs whose rules Hyprland does not take
+    int staleAfterChange = 0;       // reads that still show the old layout after a change
+    mutable int staleReads = 0;
+    mutable int monitorReads = 0;
+    mutable QStringList evals;
+
+private:
+    void applyRules(const QString &code) const
+    {
+        // hl.monitor({ output = "X", mode = "WxH@R", position = "AxB", scale = S[, transform = T] })
+        static const QRegularExpression rule(
+            "hl\\.monitor\\(\\{ output = \"([^\"]+)\", (?:(disabled) = true|mode = \"(\\d+)x(\\d+)@([\\d.]+)\", "
+            "position = \"(-?\\d+)x(-?\\d+)\", scale = ([\\d.]+)(?:, transform = (\\d))?) \\}\\)");
+        before = live;
+        bool changed = false;
+        for (auto it = rule.globalMatch(code); it.hasNext();) {
+            const auto m = it.next();
+            if (ignored.contains(m.captured(1)))
+                continue;
+            for (int i = 0; i < live.size(); ++i) {
+                QJsonObject mon = live[i].toObject();
+                if (mon.value("name").toString() != m.captured(1))
+                    continue;
+                mon["disabled"] = !m.captured(2).isEmpty();
+                if (m.captured(2).isEmpty()) {
+                    mon["width"] = m.captured(3).toInt();
+                    mon["height"] = m.captured(4).toInt();
+                    mon["refreshRate"] = m.captured(5).toDouble();
+                    mon["x"] = m.captured(6).toInt();
+                    mon["y"] = m.captured(7).toInt();
+                    mon["scale"] = m.captured(8).toDouble();
+                    mon["transform"] = m.captured(9).isEmpty() ? 0 : m.captured(9).toInt();
+                }
+                live[i] = mon;
+                changed = true;
+            }
+        }
+        staleReads = changed ? staleAfterChange : 0;
+    }
+};
+
+// The Maker's monitors, as hyprctl shows them (fixture names and modes).
+QJsonObject edp(int x, int y, double scale) { return monitor("eDP-2", x, y, 2560, 1600, scale); }
+QJsonObject hdmi(int x, int y, double scale) { return monitor("HDMI-A-1", x, y, 1920, 1080, scale); }
+
+struct SimulatedSession {
+    explicit SimulatedSession(const QJsonArray &live)
+        : config(dir.filePath("monitors.lua")), hyprland(live, config), file(config), backend(hyprland, file)
+    {
+        backend.setSettleTime(300);
+    }
+    QTemporaryDir dir;
+    QString config;
+    SimulatedHyprland hyprland;
+    ConfigFile file;
+    Backend backend;
+};
+
+QList<QPoint> livePositions(const SimulatedHyprland &h)
+{
+    QList<QPoint> result;
+    for (const auto &m : h.layout())
+        result << QPoint(int(m.x), int(m.y));
+    return result;
+}
 
 #define VERIFY_ERROR(s, fragment) do { \
     QCOMPARE((s).backend->statusLevel(), QString("error")); \
@@ -656,26 +781,26 @@ private slots:
 
     void unsavedFlagsFollowApplySaveAndUndo()
     {
-        FakeSession s;
-        s.backend->reload();
-        QVERIFY(!s.backend->unapplied() && !s.backend->unsaved());
+        SimulatedSession s({edp(0, 0, 1.25), hdmi(2048, 100, 1.0)});
+        s.backend.reload();
+        QVERIFY(!s.backend.unapplied() && !s.backend.unsaved());
 
-        s.backend->select(0);
-        s.backend->setRotation(1);
-        QVERIFY(s.backend->unapplied() && s.backend->unsaved());
+        s.backend.select(0);
+        s.backend.setRotation(1);
+        QVERIFY(s.backend.unapplied() && s.backend.unsaved());
 
-        s.backend->apply();
-        QCOMPARE(s.backend->statusLevel(), QString("info"));
-        QVERIFY(!s.backend->unapplied() && s.backend->unsaved());  // applied, not saved
+        s.backend.apply();
+        QCOMPARE(s.backend.statusLevel(), QString("info"));
+        QVERIFY(!s.backend.unapplied() && s.backend.unsaved());  // applied, not saved
 
-        s.backend->save();
-        QCOMPARE(s.backend->statusLevel(), QString("info"));
-        QVERIFY(!s.backend->unapplied() && !s.backend->unsaved());
+        s.backend.save();
+        QCOMPARE(s.backend.statusLevel(), QString("info"));
+        QVERIFY(!s.backend.unapplied() && !s.backend.unsaved());
 
-        s.backend->undo();  // back to the layout before the save
-        QVERIFY(s.backend->unapplied() && s.backend->unsaved());
-        s.backend->redo();  // the saved layout again
-        QVERIFY(!s.backend->unapplied() && !s.backend->unsaved());
+        s.backend.undo();  // back to the layout before the save
+        QVERIFY(s.backend.unapplied() && s.backend.unsaved());
+        s.backend.redo();  // the saved layout again
+        QVERIFY(!s.backend.unapplied() && !s.backend.unsaved());
     }
 
     void failedApplyAndSaveKeepTheFlags()
@@ -693,6 +818,124 @@ private slots:
         QCOMPARE(s.backend->statusLevel(), QString("error"));
         QVERIFY(!s.backend->unsaved());
         QVERIFY(s.backend->unapplied());
+    }
+
+    // ---------- the Maker's morning, 2026-12-01 (mission 25) ----------
+    // The app's resize is right: from the layout saved at 07:40:51, setting
+    // eDP-2 to 1 and HDMI-A-1 to 1.25 gives the block saved at 08:01:11, and
+    // from there, setting them back gives HDMI-A-1 at 2048,100 with eDP-2 at
+    // 1.25, a layout where the two only touch.
+    void resizeReplaysTheMakersLayouts()
+    {
+        SimulatedSession s({edp(0, 0, 1.25), hdmi(2048, 100, 1.0)});
+        s.backend.reload();
+        s.backend.select(0);
+        s.backend.setScale(1.0);
+        s.backend.select(1);
+        s.backend.setScale(1.25);
+        QCOMPARE(positions(s.backend), QList<QPoint>({{0, 0}, {2560, 368}}));  // the 08:01:11 block
+        s.backend.select(0);
+        s.backend.setScale(1.25);
+        s.backend.select(1);
+        s.backend.setScale(1.0);
+        QCOMPARE(positions(s.backend), QList<QPoint>({{0, 0}, {2048, 100}}));
+        QCOMPARE(s.backend.layoutMonitors()[0].scale, 1.25);
+        QVERIFY(layout::layoutProblems(s.backend.layoutMonitors()).errors.isEmpty());
+    }
+
+    // 08:06: from the 08:01:11 layout, the scales go back and Apply sends
+    // eDP-2 at 1.25 and HDMI-A-1 at 2048,100. Hyprland took the HDMI-A-1 rule
+    // but left eDP-2 at scale 1, so the session overlapped. Now the app checks
+    // what Hyprland shows, puts the previous layout back and says why.
+    void applyThatHyprlandDoesNotFollowIsPutBack()
+    {
+        SimulatedSession s({edp(0, 0, 1.0), hdmi(2560, 368, 1.25)});
+        s.backend.reload();
+        s.backend.select(0);
+        s.backend.setScale(1.25);
+        s.backend.select(1);
+        s.backend.setScale(1.0);
+        s.hyprland.ignored << "eDP-2";
+        s.backend.apply();
+
+        QVERIFY2(layout::layoutProblems(s.hyprland.layout()).errors.isEmpty(),
+                 qPrintable(layout::layoutProblems(s.hyprland.layout()).errors.join("; ")));
+        QCOMPARE(livePositions(s.hyprland), QList<QPoint>({{0, 0}, {2560, 368}}));  // the previous layout
+        QCOMPARE(s.backend.statusLevel(), QString("error"));
+        QVERIFY2(s.backend.status().contains("eDP-2 has scale 1 instead of 1.25"), qPrintable(s.backend.status()));
+        QVERIFY(s.backend.unapplied());
+    }
+
+    // 08:01:05: Omarchy's scale control set eDP-2 from 1.25 to 1 while the
+    // app was open with the layout it read before. Apply and Save would send
+    // positions worked out for the old scale; now they stop and ask for Reload.
+    void changeOutsideTheAppBlocksApplyAndSave()
+    {
+        SimulatedSession s({edp(0, 0, 1.25), hdmi(2048, 100, 1.0)});
+        s.backend.reload();
+        s.hyprland.changeOutside("eDP-2", "scale", 1.0);
+        s.backend.select(1);
+        s.backend.setRotation(0);
+        s.backend.setScale(1.25);
+        s.backend.apply();
+        QCOMPARE(s.backend.statusLevel(), QString("error"));
+        QVERIFY2(s.backend.status().contains("changed outside hypr-displays (eDP-2 has scale 1 instead of 1.25)"),
+                 qPrintable(s.backend.status()));
+        QVERIFY(s.hyprland.evals.isEmpty());
+        s.backend.save();
+        QCOMPARE(s.backend.statusLevel(), QString("error"));
+        QVERIFY(!QFileInfo::exists(s.config));
+        s.backend.reload();  // starting again from what Hyprland shows works
+        QCOMPARE(s.backend.layoutMonitors()[0].scale, 1.0);
+        QVERIFY(s.backend.canUndo() == false);
+    }
+
+    void applyWaitsForHyprlandToSettle()
+    {
+        SimulatedSession s({edp(0, 0, 1.0), hdmi(2560, 260, 1.0)});
+        s.backend.reload();
+        s.backend.select(0);
+        s.backend.setScale(1.25);
+        s.hyprland.staleAfterChange = 2;  // the first reads after the change still show the old layout
+        s.backend.apply();
+        QCOMPARE(s.backend.statusLevel(), QString("info"));
+        QCOMPARE(s.backend.status(), QString("Applied to this session (not saved)."));
+        QVERIFY(!s.backend.unapplied());
+        QCOMPARE(livePositions(s.hyprland), QList<QPoint>({{0, 0}, {2048, 100}}));
+        QCOMPARE(s.hyprland.evals.size(), 1);  // nothing put back
+    }
+
+    void saveReportsALayoutHyprlandDidNotLoad()
+    {
+        SimulatedSession s({edp(0, 0, 1.0), hdmi(2560, 368, 1.25)});
+        s.backend.reload();
+        s.backend.select(0);
+        s.backend.setScale(1.25);
+        s.hyprland.ignored << "eDP-2";
+        s.backend.save();
+        QCOMPARE(s.backend.statusLevel(), QString("error"));
+        QVERIFY2(s.backend.status().contains("Hyprland shows a different layout (eDP-2 has scale 1 instead of 1.25)"),
+                 qPrintable(s.backend.status()));
+        QVERIFY(!s.backend.unsaved());   // the file holds the layout
+        QVERIFY(s.backend.unapplied());  // the session does not
+    }
+
+    void applyAndSaveThatWorkUpdateTheFlags()
+    {
+        SimulatedSession s({edp(0, 0, 1.0), hdmi(2560, 260, 1.0)});
+        s.backend.reload();
+        s.backend.select(0);
+        s.backend.setScale(1.25);
+        s.backend.apply();
+        QCOMPARE(s.backend.statusLevel(), QString("info"));
+        QVERIFY(!s.backend.unapplied() && s.backend.unsaved());
+        s.backend.save();
+        QCOMPARE(s.backend.statusLevel(), QString("info"));
+        QVERIFY(!s.backend.unapplied() && !s.backend.unsaved());
+        // The next Apply starts from what the app applied: no false "changed outside".
+        s.backend.setRotation(1);
+        s.backend.apply();
+        QCOMPARE(s.backend.statusLevel(), QString("info"));
     }
 
     // ---------- N5 ----------

@@ -508,6 +508,40 @@ private slots:
         QCOMPARE(view.y, 0.0);
     }
 
+    // ---------- differences (what Hyprland shows against what was sent) ----------
+    void sameLayoutHasNoDifferences()
+    {
+        const QList<Monitor> mons{mon("A", 0, 0), mon("B", 1920, 0, 2560, 1600, 1.333333)};
+        QList<Monitor> shown = mons;
+        shown[1].scale = 1.33333337;  // Hyprland keeps its own float
+        shown[0].mode.refresh = 60.0001;
+        QVERIFY(differences(mons, shown).isEmpty());
+    }
+
+    void differencesNameTheMonitorAndTheValues()
+    {
+        const QList<Monitor> sent{mon("eDP-2", 0, 0, 2560, 1600, 1.25), mon("HDMI-A-1", 2048, 100)};
+        QList<Monitor> shown = sent;
+        shown[0].scale = 1.0;
+        shown[1].x = 2560;
+        shown[1].transform = 1;
+        QCOMPARE(differences(sent, shown), QStringList({"eDP-2 has scale 1 instead of 1.25",
+                                                        "HDMI-A-1 is at 2560,100 instead of 2048,100",
+                                                        "HDMI-A-1 has rotation 90° instead of 0°"}));
+    }
+
+    void differencesInModeAndPower()
+    {
+        const QList<Monitor> sent{mon("A", 0, 0), mon("B", 1920, 0), mon("C", 0, 1080)};
+        QList<Monitor> shown{mon("A", 0, 0, 1280, 720), mon("B", 1920, 0, 1920, 1080, 1.0, 0, false), mon("D", 0, 0)};
+        QCOMPARE(differences(sent, shown), QStringList({"A has mode 1280x720 @ 60 Hz instead of 1920x1080 @ 60 Hz",
+                                                        "B is off instead of on", "C is missing", "D is new"}));
+        // A monitor that is off has no position or scale to compare.
+        QList<Monitor> off{mon("A", 0, 0, 1920, 1080, 1.0, 0, false)};
+        QList<Monitor> offElsewhere{mon("A", 500, 500, 1920, 1080, 2.0, 0, false)};
+        QVERIFY(differences(off, offElsewhere).isEmpty());
+    }
+
     // ---------- SnapTest (fixed = A at 0,0; moving = B at 0,0) ----------
     void snapsToRightEdge()  // test_snaps_to_right_edge
     {

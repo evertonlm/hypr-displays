@@ -17,19 +17,21 @@ class Hyprland {
 public:
     // An empty `hyprctl` means the one in PATH.
     explicit Hyprland(const QString &hyprctl = {}, int timeoutMs = 2000);
+    // Virtual so the Backend tests can use a simulated compositor.
+    virtual ~Hyprland() = default;
 
     // False outside a Hyprland session (HYPRLAND_INSTANCE_SIGNATURE not set).
     static bool sessionRunning();
 
-    Answer<QJsonArray> monitors() const;        // hyprctl monitors all -j
-    Answer<QJsonArray> workspaces() const;      // hyprctl workspaces -j
-    Answer<QJsonArray> workspaceRules() const;  // hyprctl workspacerules -j
-    Answer<QString> eval(const QString &code) const;  // hyprctl eval <code>; the value is its output
-    Answer<QString> reload() const;                   // hyprctl reload
+    virtual Answer<QJsonArray> monitors() const;        // hyprctl monitors all -j
+    virtual Answer<QJsonArray> workspaces() const;      // hyprctl workspaces -j
+    virtual Answer<QJsonArray> workspaceRules() const;  // hyprctl workspacerules -j
+    virtual Answer<QString> eval(const QString &code) const;  // hyprctl eval <code>; the value is its output
+    virtual Answer<QString> reload() const;                   // hyprctl reload
     // hyprctl configerrors, trimmed; an empty value means no errors.
-    Answer<QString> configErrors() const;
+    virtual Answer<QString> configErrors() const;
     // True when Omarchy's per-monitor workspace manager is active.
-    Answer<bool> omarchyManagesWorkspaces() const;
+    virtual Answer<bool> omarchyManagesWorkspaces() const;
 
 private:
     struct Run {

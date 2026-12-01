@@ -1,6 +1,8 @@
 #include "backend.h"
 
 #include <QDateTime>
+#include <QElapsedTimer>
+#include <QThread>
 #include <algorithm>
 
 #include "configfile.h"
@@ -281,6 +283,38 @@ QString Backend::moveWorkspaces()
     return result ? QString() : result.error;
 }
 
+Answer<QList<Monitor>> Backend::liveMonitors() const
+{
+    const auto answer = m_hyprland.monitors();
+    if (!answer)
+        return {std::nullopt, answer.error};
+    QList<Monitor> monitors;
+    for (const auto &value : *answer.value)
+        monitors.append(Monitor::fromJson(value.toObject()));
+    return {monitors, {}};
+}
+
+bool Backend::waitForLayout(const QList<Monitor> &expected, QList<Monitor> *shown, QString *error) const
+{
+    // Hyprland may answer the eval before every monitor has its new mode and
+    // scale, so read a few times before calling it a mismatch.
+    QElapsedTimer timer;
+    timer.start();
+    for (;;) {
+        const auto live = liveMonitors();
+        if (!live) {
+            *error = live.error;
+            return false;
+        }
+        *shown = *live.value;
+        if (layout::differences(expected, *shown).isEmpty())
+            return true;
+        if (timer.elapsed() >= m_settleMs)
+            return false;
+        QThread::msleep(50);
+    }
+}
+
 void Backend::apply()
 {
     if (!m_ready) {
@@ -293,9 +327,40 @@ void Backend::apply()
     }
     if (!namesAreSafe())
         return;
+    // Positions only fit together: worked out against a scale Hyprland no
+    // longer has, they would overlap (Omarchy's own scale control changes
+    // monitors.lua and the session while the app is open).
+    const auto before = liveMonitors();
+    if (!before) {
+        setStatus(tr("Could not read the monitors from Hyprland: %1").arg(before.error), "error");
+        return;
+    }
+    const QStringList outside = layout::differences(m_applied->monitors, *before.value);
+    if (!outside.isEmpty()) {
+        setStatus(tr("The monitors changed outside hypr-displays (%1). Nothing was applied: reload to start from the current layout.").arg(outside.join("; ")), "error");
+        return;
+    }
     const auto result = m_hyprland.eval(luaconfig::luaLines(m_monitors, m_workspaces).join('\n'));
     if (!result) {
         setStatus(tr("Could not apply: %1").arg(result.error), "error");
+        return;
+    }
+    // Hyprland may take some rules and not others; half a layout can overlap.
+    QList<Monitor> shown;
+    QString readError;
+    if (!waitForLayout(m_monitors, &shown, &readError)) {
+        if (!readError.isEmpty()) {
+            setStatus(tr("Applied, but could not read the monitors back from Hyprland: %1").arg(readError), "error");
+            return;
+        }
+        const QString what = layout::differences(m_monitors, shown).join("; ");
+        const auto back = m_hyprland.eval(luaconfig::luaLines(*before.value, std::nullopt).join('\n'));
+        if (back)
+            setStatus(tr("Hyprland did not take the whole layout (%1), so the previous layout was put back.").arg(what),
+                      "error");
+        else
+            setStatus(tr("Hyprland did not take the whole layout (%1), and putting the previous layout back failed: %2")
+                          .arg(what, back.error), "error");
         return;
     }
     const QString moveError = moveWorkspaces();
@@ -319,6 +384,16 @@ void Backend::save()
     }
     if (!namesAreSafe())
         return;
+    const auto before = liveMonitors();
+    if (!before) {
+        setStatus(tr("Could not read the monitors from Hyprland: %1").arg(before.error), "error");
+        return;
+    }
+    const QStringList outside = layout::differences(m_applied->monitors, *before.value);
+    if (!outside.isEmpty()) {
+        setStatus(tr("The monitors changed outside hypr-displays (%1). Nothing was saved: reload to start from the current layout.").arg(outside.join("; ")), "error");
+        return;
+    }
     const QString path = m_config.path();
     const auto saved = m_config.save(luaconfig::makeBlock(luaconfig::luaLines(m_monitors, m_workspaces)),
                                      QDateTime::currentSecsSinceEpoch());
@@ -332,7 +407,18 @@ void Backend::save()
         setStatus(tr("Saved to %1, but Hyprland could not reload it: %2").arg(path, reloaded.error), "error");
         return;
     }
-    m_applied = snapshot();  // Hyprland reloaded the file
+    QList<Monitor> shown;
+    QString readError;
+    if (!waitForLayout(m_monitors, &shown, &readError)) {
+        if (!readError.isEmpty())
+            setStatus(tr("Saved to %1, but could not read the monitors back from Hyprland: %2").arg(path, readError),
+                      "error");
+        else
+            setStatus(tr("Saved to %1, but Hyprland shows a different layout (%2).")
+                          .arg(path, layout::differences(m_monitors, shown).join("; ")), "error");
+        return;
+    }
+    m_applied = snapshot();  // Hyprland reloaded the file and shows it
     const auto errors = m_hyprland.configErrors();
     const QString moveError = moveWorkspaces();
     if (!errors) {

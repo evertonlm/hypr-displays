@@ -416,6 +416,49 @@ View fitView(const QList<Monitor> &monitors, double width, double height)
     return {f, (width - bw * f) / 2 - box->x * f, (height - bh * f) / 2 - box->y * f};
 }
 
+QStringList differences(const QList<Monitor> &expected, const QList<Monitor> &actual)
+{
+    const auto tr = [](const char *text) { return QCoreApplication::translate("Layout", text); };
+    const auto byName = [](const QList<Monitor> &mons, const QString &name) -> const Monitor * {
+        for (const Monitor &m : mons)
+            if (m.name == name)
+                return &m;
+        return nullptr;
+    };
+    QStringList found;
+    for (const Monitor &e : expected) {
+        const Monitor *a = byName(actual, e.name);
+        if (!a) {
+            found << tr("%1 is missing").arg(e.name);
+            continue;
+        }
+        if (e.enabled != a->enabled) {
+            found << (a->enabled ? tr("%1 is on instead of off") : tr("%1 is off instead of on")).arg(e.name);
+            continue;
+        }
+        if (!e.enabled)
+            continue;  // a monitor that is off has no mode, position or scale in use
+        if (e.mode.width != a->mode.width || e.mode.height != a->mode.height
+            || std::abs(e.mode.refresh - a->mode.refresh) >= 0.05)
+            found << tr("%1 has mode %2 instead of %3").arg(e.name, modeLabel(a->mode), modeLabel(e.mode));
+        // Hyprland keeps the scale as its own float (1.333333 comes back as 1.33333337).
+        if (std::abs(e.scale - a->scale) >= 0.001)
+            found << tr("%1 has scale %2 instead of %3")
+                         .arg(e.name, formatNumber(roundTo(a->scale, 6)), formatNumber(roundTo(e.scale, 6)));
+        if (roundHalfEven(e.x) != roundHalfEven(a->x) || roundHalfEven(e.y) != roundHalfEven(a->y))
+            found << tr("%1 is at %2,%3 instead of %4,%5")
+                         .arg(e.name, formatNumber(roundHalfEven(a->x)), formatNumber(roundHalfEven(a->y)),
+                              formatNumber(roundHalfEven(e.x)), formatNumber(roundHalfEven(e.y)));
+        if (e.transform != a->transform)
+            found << tr("%1 has rotation %2° instead of %3°")
+                         .arg(e.name, QString::number(a->transform * 90), QString::number(e.transform * 90));
+    }
+    for (const Monitor &a : actual)
+        if (!byName(expected, a.name))
+            found << tr("%1 is new").arg(a.name);
+    return found;
+}
+
 QPoint snap(const QList<Monitor> &monitors, int index, double nx, double ny, double threshold)
 {
     const Size s = monitors[index].size();

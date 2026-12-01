@@ -108,6 +108,12 @@ struct View {
 };
 View fitView(const QList<Monitor> &monitors, double width, double height);
 
+// What differs between the layout the app expects and the one Hyprland shows,
+// one readable line per difference ("eDP-2 has scale 1 instead of 1.25"),
+// matched by name. Empty when they are the same, within what Hyprland rounds
+// (scale to 0.001, refresh rate to 0.05 Hz).
+QStringList differences(const QList<Monitor> &expected, const QList<Monitor> &actual);
+
 // Position for monitors[index] dragged to (nx, ny), snapped to the closest
 // edge of the other enabled monitors within threshold.
 QPoint snap(const QList<Monitor> &monitors, int index, double nx, double ny, double threshold);

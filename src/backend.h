@@ -12,6 +12,7 @@
 #include <QVariantMap>
 #include <optional>
 
+#include "answer.h"
 #include "layout.h"
 #include "luaconfig.h"
 
@@ -47,6 +48,10 @@ public:
     static constexpr int MAX_UNDO = 200;
 
     Backend(Hyprland &hyprland, ConfigFile &config, QObject *parent = nullptr);
+
+    // How long Apply and Save wait for Hyprland to show the new layout before
+    // calling it a mismatch.
+    void setSettleTime(int milliseconds) { m_settleMs = milliseconds; }
 
     QVariantList monitors() const;
     int selected() const { return m_selected; }
@@ -106,6 +111,12 @@ private:
     void setStatus(const QString &text, const QString &level);
     void keepWorkspacesOnEnabledMonitors();
     QString moveWorkspaces();
+    // What Hyprland shows now, as monitors.
+    Answer<QList<layout::Monitor>> liveMonitors() const;
+    // Waits up to the settle time for Hyprland to show `expected`. True when
+    // it does; otherwise `shown` holds the last layout read, or `error` the
+    // reason it could not be read.
+    bool waitForLayout(const QList<layout::Monitor> &expected, QList<layout::Monitor> *shown, QString *error) const;
 
     Hyprland &m_hyprland;
     ConfigFile &m_config;
@@ -118,6 +129,7 @@ private:
     QString m_loadState = "loading";
     QList<Snapshot> m_undo, m_redo;
     std::optional<Snapshot> m_applied, m_saved, m_dragStart;
+    int m_settleMs = 1000;
     int m_dragIndex = -1;
     double m_dragX = 0, m_dragY = 0;
 };
