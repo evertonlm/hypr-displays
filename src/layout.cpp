@@ -12,6 +12,7 @@
 #include <charconv>
 #include <cmath>
 #include <limits>
+#include <numeric>
 
 namespace layout {
 
@@ -382,9 +383,47 @@ bool enable(QList<Monitor> &monitors, int index, bool on)
     return true;
 }
 
-QList<double> scaleChoices(double current)
+// Hyprland 0.56 only uses a scale whose logical size is whole pixels, on a
+// 1/120 grid (the fractional-scale protocol's unit): scale = k / 120 with k
+// dividing both width * 120 and height * 120. Asked for another scale, it
+// looks for the nearest valid k around round(scale * 120), one step up and
+// then one step down, up to 89 steps, and logs "Invalid scale passed to
+// monitor ..., using suggested scale". The divisor rule is Omarchy's
+// clean_scale in omarchy-hyprland-monitor-scaling; the search order follows
+// Hyprland's Monitor.cpp. Rotation swaps width and height, so it does not
+// change which scales are valid.
+double validScale(double requested, int width, int height)
 {
-    QList<double> choices{1.0, 1.25, 1.333333, 1.5, 1.6, 1.666667, 1.75, 2.0, 2.5, 3.0};
+    if (width <= 0 || height <= 0 || !(requested > 0))
+        return requested;
+    const long long grid = std::gcd(width * 120LL, height * 120LL);
+    const long long k = std::max(1LL, std::llround(requested * 120));
+    const auto valid = [grid](long long candidate) { return candidate > 0 && grid % candidate == 0; };
+    if (valid(k))
+        return k / 120.0;
+    for (long long step = 1; step < 90; ++step) {
+        if (valid(k + step))
+            return (k + step) / 120.0;
+        if (valid(k - step))
+            return (k - step) / 120.0;
+    }
+    return k / 120.0;  // Hyprland keeps the rounded scale when nothing fits
+}
+
+QList<double> scaleChoices(double current, int width, int height)
+{
+    // The usual list, each moved to what Hyprland accepts for this mode
+    // (1.5 is 1.6 on 2560x1600), and the current scale (B11).
+    QList<double> choices;
+    const long long grid = width > 0 && height > 0 ? std::gcd(width * 120LL, height * 120LL) : 0;
+    for (double scale : {1.0, 1.25, 1.333333, 1.5, 1.6, 1.666667, 1.75, 2.0, 2.5, 3.0}) {
+        const double valid = validScale(scale, width, height);
+        // Left out when no valid scale is near enough (3 on 1366x768).
+        if (grid && grid % std::llround(valid * 120) != 0)
+            continue;
+        if (!choices.contains(roundTo(valid, 6)))
+            choices.append(roundTo(valid, 6));
+    }
     const double rounded = roundTo(current, 6);
     if (!choices.contains(rounded))
         choices.append(rounded);

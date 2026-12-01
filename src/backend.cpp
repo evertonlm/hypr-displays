@@ -21,7 +21,7 @@ QVariantList Backend::monitors() const
         for (const auto &mode : m.modes)
             modes << QVariantMap{{"width", mode.width}, {"height", mode.height}, {"refresh", mode.refresh}};
         QVariantList scales;
-        const QList<double> choices = layout::scaleChoices(m.scale);
+        const QList<double> choices = layout::scaleChoices(m.scale, m.mode.width, m.mode.height);
         for (double s : choices)
             scales << s;
         QVariantList workspaces;
@@ -189,7 +189,13 @@ void Backend::setMode(int modeIndex)
     if (!m_ready || modeIndex < 0 || modeIndex >= m_monitors[m_selected].modes.size())
         return;
     const Snapshot before = snapshot();
-    layout::resize(m_monitors, m_selected, layout::Change{m_monitors[m_selected].modes[modeIndex], std::nullopt, std::nullopt});
+    // A scale that fit the old resolution may not fit the new one: use the
+    // one Hyprland will pick, so the screens around are placed for it.
+    const layout::Mode mode = m_monitors[m_selected].modes[modeIndex];
+    const double scale = layout::roundTo(layout::validScale(m_monitors[m_selected].scale, mode.width, mode.height), 6);
+    layout::resize(m_monitors, m_selected,
+                   layout::Change{mode, scale != m_monitors[m_selected].scale ? std::optional<double>(scale) : std::nullopt,
+                                  std::nullopt});
     record(before);
     check();
 }
@@ -199,7 +205,10 @@ void Backend::setScale(double scale)
     if (!m_ready || !(scale > 0))
         return;
     const Snapshot before = snapshot();
-    layout::resize(m_monitors, m_selected, layout::Change{std::nullopt, scale, std::nullopt});
+    // The scale Hyprland will use for this mode (1.5 becomes 1.6 on 2560x1600).
+    const layout::Mode &mode = m_monitors[m_selected].mode;
+    const double valid = layout::roundTo(layout::validScale(scale, mode.width, mode.height), 6);
+    layout::resize(m_monitors, m_selected, layout::Change{std::nullopt, valid, std::nullopt});
     record(before);
     check();
 }

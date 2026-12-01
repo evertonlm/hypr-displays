@@ -238,7 +238,8 @@ private:
                     mon["refreshRate"] = m.captured(5).toDouble();
                     mon["x"] = m.captured(6).toInt();
                     mon["y"] = m.captured(7).toInt();
-                    mon["scale"] = m.captured(8).toDouble();
+                    // Like Hyprland: an invalid scale becomes the nearest valid one.
+                    mon["scale"] = layout::validScale(m.captured(8).toDouble(), m.captured(3).toInt(), m.captured(4).toInt());
                     mon["transform"] = m.captured(9).isEmpty() ? 0 : m.captured(9).toInt();
                 }
                 live[i] = mon;
@@ -934,6 +935,55 @@ private slots:
         QVERIFY(!s.backend.unapplied() && !s.backend.unsaved());
         // The next Apply starts from what the app applied: no false "changed outside".
         s.backend.setRotation(1);
+        s.backend.apply();
+        QCOMPARE(s.backend.statusLevel(), QString("info"));
+    }
+
+    // ---------- scales Hyprland accepts (mission 26) ----------
+    void scaleListOffersOnlyWhatHyprlandAccepts()
+    {
+        SimulatedSession s({edp(0, 0, 1.25), hdmi(2048, 100, 1.0)});
+        s.backend.reload();
+        QVariantList scales = s.backend.monitors().value(0).toMap().value("scales").toList();
+        QVERIFY(!scales.contains(1.5));
+        QVERIFY(scales.contains(1.6));
+        scales = s.backend.monitors().value(1).toMap().value("scales").toList();
+        QVERIFY(scales.contains(1.5));  // fine on 1920x1080
+    }
+
+    // The Maker asked for 1.5 on eDP-2 (2560x1600); Hyprland used 1.6 and the
+    // check from mission 25 put the old layout back. Now the app uses the
+    // scale Hyprland will use, and places the other screen for it.
+    void scaleHyprlandWouldRoundIsUsedAndApplies()
+    {
+        SimulatedSession s({edp(0, 0, 1.0), hdmi(2560, 260, 1.0)});
+        s.backend.reload();
+        s.backend.select(0);
+        s.backend.setScale(1.5);
+        QCOMPARE(s.backend.layoutMonitors()[0].scale, 1.6);
+        // 2560x1600 / 1.6 = 1600x1000; HDMI-A-1 (1080 high) stays centered on it,
+        // the same positions the Python core gives for scale 1.6.
+        QCOMPARE(positions(s.backend), QList<QPoint>({{0, 40}, {1600, 0}}));
+        s.backend.apply();
+        QCOMPARE(s.backend.statusLevel(), QString("info"));
+        QCOMPARE(s.backend.status(), QString("Applied to this session (not saved)."));
+        QVERIFY(layout::layoutProblems(s.hyprland.layout()).errors.isEmpty());
+    }
+
+    void newResolutionRecalculatesTheScaleAndItsChoices()
+    {
+        SimulatedSession s({edp(0, 0, 1.0), hdmi(2560, 0, 1.5)});
+        s.backend.reload();
+        s.backend.select(1);
+        s.backend.setMode(2);  // 1280x720, where 1.5 gives 853.33 pixels
+        const auto &hdmiNow = s.backend.layoutMonitors()[1];
+        QCOMPARE(hdmiNow.mode, (layout::Mode{1280, 720, 60.0}));
+        QCOMPARE(hdmiNow.scale, 1.6);  // the nearest scale Hyprland takes: 800x450
+        QCOMPARE(hdmiNow.size(), (layout::Size{800, 450}));
+        const QVariantList scales = s.backend.monitors().value(1).toMap().value("scales").toList();
+        QVERIFY(!scales.contains(1.5));
+        QCOMPARE(scales.value(s.backend.monitors().value(1).toMap().value("scale").toInt()).toDouble(), 1.6);
+        QVERIFY(layout::touches(s.backend.layoutMonitors()[0], hdmiNow));
         s.backend.apply();
         QCOMPARE(s.backend.statusLevel(), QString("info"));
     }

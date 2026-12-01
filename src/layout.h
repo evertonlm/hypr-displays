@@ -98,8 +98,14 @@ void resize(QList<Monitor> &monitors, int index, const Change &change);
 // right of the others, aligned to their top. The layout then starts at 0,0.
 bool enable(QList<Monitor> &monitors, int index, bool on);
 
-// The scales offered for a monitor: the fixed list plus its current scale.
-QList<double> scaleChoices(double current);
+// The scale Hyprland uses when asked for `requested` on a width x height
+// mode: one whose logical size is whole pixels, on a 1/120 grid (see
+// layout.cpp for the rule and where it comes from).
+double validScale(double requested, int width, int height);
+
+// The scales offered for a monitor: the usual list moved to what Hyprland
+// accepts for its mode, plus its current scale (B11).
+QList<double> scaleChoices(double current, int width, int height);
 
 // How the canvas shows the enabled monitors in a width x height area: layout
 // point p is drawn at p * scale + (x, y).

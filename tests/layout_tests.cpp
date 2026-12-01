@@ -458,23 +458,88 @@ private slots:
         QCOMPARE(positions(mons), QList<QPoint>({{10, 10}, {1930, 10}}));
     }
 
-    // ---------- scaleChoices (B11), values from Python ----------
-    void scaleChoicesAddTheCurrentScale_data()
+    // ---------- scales Hyprland accepts (mission 26) ----------
+    // Hyprland only takes a scale whose logical size is whole pixels, on a
+    // 1/120 grid; asked for another, it uses the nearest valid one.
+    void validScaleMatchesHyprland_data()
+    {
+        QTest::addColumn<int>("width");
+        QTest::addColumn<int>("height");
+        QTest::addColumn<double>("requested");
+        QTest::addColumn<double>("used");
+        QTest::newRow("2560x1600 at 1.5 becomes 1.6 (the Maker's case)") << 2560 << 1600 << 1.5 << 1.6;
+        QTest::newRow("2560x1600 at 1.25 stays") << 2560 << 1600 << 1.25 << 1.25;
+        QTest::newRow("2560x1600 at 1.333333 stays") << 2560 << 1600 << 1.333333 << 1.333333;
+        QTest::newRow("2560x1600 at 1.75 becomes 1.666667") << 2560 << 1600 << 1.75 << 1.666667;
+        QTest::newRow("2560x1600 at 3 becomes 3.2") << 2560 << 1600 << 3.0 << 3.2;
+        QTest::newRow("1920x1080 at 1.5 stays") << 1920 << 1080 << 1.5 << 1.5;
+        QTest::newRow("1920x1080 at 1.75 becomes 1.666667") << 1920 << 1080 << 1.75 << 1.666667;
+        QTest::newRow("1280x720 at 1.5 becomes 1.6") << 1280 << 720 << 1.5 << 1.6;
+        QTest::newRow("1366x768 at 1.25 becomes 1") << 1366 << 768 << 1.25 << 1.0;
+    }
+
+    void validScaleMatchesHyprland()
+    {
+        QFETCH(int, width);
+        QFETCH(int, height);
+        QFETCH(double, requested);
+        QFETCH(double, used);
+        QCOMPARE(roundTo(validScale(requested, width, height), 6), used);
+    }
+
+    // Every choice gives whole logical pixels: k = scale * 120 divides both
+    // width * 120 and height * 120.
+    static bool acceptedByHyprland(double scale, int width, int height)
+    {
+        const long long k = std::llround(scale * 120);
+        return k > 0 && (width * 120LL) % k == 0 && (height * 120LL) % k == 0;
+    }
+
+    void scaleChoicesFor2560x1600()
+    {
+        const QList<double> choices = scaleChoices(1.25, 2560, 1600);
+        QVERIFY(!choices.contains(1.5));
+        QVERIFY(choices.contains(1.6));
+        for (double s : choices)
+            QVERIFY2(acceptedByHyprland(s, 2560, 1600), qPrintable(QString::number(s)));
+        QCOMPARE(choices, QList<double>({1.0, 1.25, 1.333333, 1.6, 1.666667, 2.0, 2.5, 3.2}));
+    }
+
+    void scaleChoicesFor1920x1080()
+    {
+        const QList<double> choices = scaleChoices(1.0, 1920, 1080);
+        for (double s : choices)
+            QVERIFY2(acceptedByHyprland(s, 1920, 1080), qPrintable(QString::number(s)));
+        QCOMPARE(choices, QList<double>({1.0, 1.25, 1.333333, 1.5, 1.6, 1.666667, 2.0, 2.5, 3.0}));
+    }
+
+    // On 1366x768 few scales fit (gcd 2): 3 has no valid scale within reach,
+    // so it is not offered at all.
+    void scaleChoicesLeaveOutScalesWithNoValidNeighbour()
+    {
+        const QList<double> choices = scaleChoices(1.0, 1366, 768);
+        for (double s : choices)
+            QVERIFY2(acceptedByHyprland(s, 1366, 768), qPrintable(QString::number(s)));
+        QVERIFY(!choices.contains(3.0));
+        QVERIFY(choices.contains(2.0));
+    }
+
+    void scaleChoicesKeepTheCurrentScale_data()  // B11
     {
         QTest::addColumn<double>("current");
         QTest::addColumn<QList<double>>("choices");
-        const QList<double> fixed{1.0, 1.25, 1.333333, 1.5, 1.6, 1.666667, 1.75, 2.0, 2.5, 3.0};
-        QTest::newRow("in the list") << 1.25 << fixed;
-        QTest::newRow("between") << 1.2 << QList<double>{1.0, 1.2, 1.25, 1.333333, 1.5, 1.6, 1.666667, 1.75, 2.0, 2.5, 3.0};
-        QTest::newRow("rounded to 6 digits") << 1.3333333333 << fixed;
-        QTest::newRow("below") << 0.8 << QList<double>{0.8, 1.0, 1.25, 1.333333, 1.5, 1.6, 1.666667, 1.75, 2.0, 2.5, 3.0};
+        const QList<double> base{1.0, 1.25, 1.333333, 1.5, 1.6, 1.666667, 2.0, 2.5, 3.0};
+        QTest::newRow("in the list") << 1.25 << base;
+        QTest::newRow("between") << 1.2 << QList<double>{1.0, 1.2, 1.25, 1.333333, 1.5, 1.6, 1.666667, 2.0, 2.5, 3.0};
+        QTest::newRow("rounded to 6 digits") << 1.3333333333 << base;
+        QTest::newRow("below") << 0.8 << QList<double>{0.8, 1.0, 1.25, 1.333333, 1.5, 1.6, 1.666667, 2.0, 2.5, 3.0};
     }
 
-    void scaleChoicesAddTheCurrentScale()
+    void scaleChoicesKeepTheCurrentScale()
     {
         QFETCH(double, current);
         QFETCH(QList<double>, choices);
-        QCOMPARE(scaleChoices(current), choices);
+        QCOMPARE(scaleChoices(current, 1920, 1080), choices);
     }
 
     // ---------- fitView (hypr-displays:233-240), values from Python ----------
